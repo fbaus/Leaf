@@ -35,6 +35,19 @@ Il servizio riparte da solo all'accensione del PC.
 
 3. AGGIORNAMENTO DA GIT
 -----------------------
+MODO CONSIGLIATO — uno script fa tutti i passi qui sotto da solo:
+    .\venv\Scripts\python.exe aggiorna_leaf.py
+        atteso, alla fine:  "=== FATTO" e "Leaf è aggiornato e in funzione."
+        oppure:             "Leaf è già aggiornato, nulla da fare."
+Se qualcosa va storto PRIMA della riapertura, lo script rimette da solo la
+versione precedente del codice, riavvia Leaf con quella e scrive
+"ERRORE: aggiornamento NON installato": Leaf resta utilizzabile, girare
+l'errore mostrato a chi sviluppa Leaf.
+Per rifare migrazioni e riavvio anche senza novità (es. dopo un git pull
+fatto a mano senza riavvio):
+    .\venv\Scripts\python.exe aggiorna_leaf.py --forza
+
+MODO MANUALE (stessi passi, uno per uno):
 a) Copia di sicurezza del database (funziona anche a server acceso)
     .\venv\Scripts\python.exe backup_db.py
         atteso:  messaggio con il file creato in C:\Leaf\backups
