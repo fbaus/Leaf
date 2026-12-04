@@ -11,6 +11,7 @@ Leaf is a task-tree manager: tasks form a tree (project → sub-tasks → ...), 
 - Run the dev server: `python app.py` (Flask debug/reloader, http://127.0.0.1:5000)
 - (Re)initialize the database: `python init_db.py` — **destructive**: drops and recreates `tasks` and `notes` from scratch. Never run this against a database with real data without confirming with the user first.
 - No linter, formatter, package manager, or test suite is configured. The only dependency is Flask, installed directly in the system Python (no `requirements.txt`/`venv`).
+- **Production** is a separate clone on a remote LAN PC (`C:\Leaf`, its own `venv` with waitress), run as the NSSM Windows service `Leaf` (`serve.py`, port 8000). The operator runbook is `MANUTENZIONE_SERVER.txt`. Every new `migrate_*.py` must be idempotent (safe to rerun) **and** be added to step 3e of that file — the operator runs that list on every update; a migration missing from it once took production down (code restarted ahead of the DB schema).
 
 ## Architecture
 

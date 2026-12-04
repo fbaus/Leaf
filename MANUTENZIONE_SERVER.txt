@@ -1,0 +1,107 @@
+MANUTENZIONE SERVER LEAF — PC remoto (http://192.168.13.114:8000)
+====================================================================
+
+Leaf gira come servizio Windows "Leaf" (gestito da NSSM, utente SYSTEM).
+Cartella: C:\Leaf    Database: C:\Leaf\tasks.db    Python: C:\Leaf\venv
+
+Tutti i comandi: PowerShell COME AMMINISTRATORE, nella cartella C:\Leaf
+    cd C:\Leaf
+
+MAI lanciare init_db.py sul server: cancella tutti i dati.
+
+
+1. VERIFICARE CHE LEAF SIA ATTIVO
+---------------------------------
+    Get-Service Leaf
+        atteso:  Status = Running
+
+    curl.exe -s -o NUL -w "%{http_code}" http://127.0.0.1:8000/
+        atteso:  200
+
+Dal proprio PC (senza accedere al server):
+    Test-NetConnection 192.168.13.114 -Port 8000
+        atteso:  TcpTestSucceeded : True
+
+
+2. AVVIARE / FERMARE / RIAVVIARE
+--------------------------------
+    Start-Service Leaf
+    Stop-Service Leaf
+    Restart-Service Leaf
+        atteso:  nessun messaggio; poi Get-Service Leaf -> Running / Stopped
+
+Il servizio riparte da solo all'accensione del PC.
+
+
+3. AGGIORNAMENTO DA GIT
+-----------------------
+a) Copia di sicurezza del database (funziona anche a server acceso)
+    .\venv\Scripts\python.exe backup_db.py
+        atteso:  messaggio con il file creato in C:\Leaf\backups
+
+b) Nessuna modifica locale
+    git status --short
+        atteso:  nessuna riga (se compare qualcosa: FERMARSI e chiedere)
+
+c) Scarica
+    git pull
+        atteso:  "Fast-forward" + elenco file, oppure "Already up to date."
+
+d) Ferma il servizio
+    Stop-Service Leaf
+
+e) Migrazioni del database — lanciarle SEMPRE tutte, ad ogni aggiornamento.
+   Sono sicure da rieseguire: se non serve nulla, non toccano niente.
+    .\venv\Scripts\python.exe migrate_ticket_owner.py
+    .\venv\Scripts\python.exe migrate_branch_closed.py
+    .\venv\Scripts\python.exe migrate_api_tokens.py
+        atteso per ciascuna:  "... già presente." (o "... aggiunta.") + "Migrazione completata."
+
+f) Riavvia
+    Start-Service Leaf
+
+g) Verifica
+    curl.exe -s -o NUL -w "%{http_code}" http://127.0.0.1:8000/
+        atteso:  200
+    Poi aprire Leaf dal browser e controllare che i task si vedano.
+
+IMPORTANTE: il codice nuovo entra in funzione solo dopo il riavvio del
+servizio. Un git pull senza riavvio non cambia nulla.
+
+
+4. SE QUALCOSA NON VA
+---------------------
+Pagina vuota / "Internal Server Error" dopo un aggiornamento
+    -> quasi sempre una migrazione non eseguita: rifare 3d, 3e, 3f.
+
+Vedere l'errore preciso (il sito resta giù finché la finestra è aperta):
+    Stop-Service Leaf
+    .\venv\Scripts\python.exe serve.py
+        riprodurre l'errore dal browser: il dettaglio compare nella finestra.
+        Ctrl+C per chiudere, poi:
+    Start-Service Leaf
+
+Tornare alla versione precedente del codice (i dati non vengono toccati):
+    git log --oneline -5              (annotare il codice della versione buona)
+    Stop-Service Leaf
+    git reset --hard <codice>
+    Start-Service Leaf
+
+Ripristinare un backup del database (si perdono le modifiche successive):
+    Stop-Service Leaf
+    Copy-Item tasks.db tasks.db.prima-del-ripristino
+    Copy-Item backups\<file scelto> tasks.db
+    Start-Service Leaf
+
+
+5. UTENTI E TOKEN DEL CONNETTORE CLAUDE
+---------------------------------------
+Sul server usare sempre il Python del venv:
+    .\venv\Scripts\python.exe manage_users.py list-users
+    .\venv\Scripts\python.exe manage_users.py create-user --username mario
+    .\venv\Scripts\python.exe manage_users.py set-password --username mario
+    .\venv\Scripts\python.exe manage_users.py create-token --username mario
+        (mostra il token UNA sola volta; rilanciarlo invalida quello vecchio)
+    .\venv\Scripts\python.exe manage_users.py revoke-token --username mario
+Questi comandi non richiedono di fermare il servizio.
+Altri comandi utenti: vedi comandi_gestione_utenti.txt
