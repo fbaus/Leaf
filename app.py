@@ -7,6 +7,7 @@ from flask import Flask, g, jsonify, request, render_template, send_file, sessio
 from werkzeug.security import check_password_hash
 from config import hash_api_token, load_secret_key
 from database import query_db, query_one, execute_db, execute_transaction
+from leaf_mcp_server import MCP_ENDPOINT, mcp_bp
 
 # Su alcune installazioni Windows il registro di sistema associa .js/.css a un
 # Content-Type sbagliato (es. text/plain): i browser rifiutano di eseguire
@@ -20,6 +21,7 @@ mimetypes.add_type("text/css", ".css")
 app = Flask(__name__)
 app.secret_key = load_secret_key()
 app.permanent_session_lifetime = timedelta(days=30)
+app.register_blueprint(mcp_bp)  # POST /mcp: server MCP per Claude Desktop (leaf_mcp_server.py)
 
 
 # status: 1 ATTIVO, 2 IN RITARDO, 3 BLOCCATO, 4 PIANIFICATO, 5 DIPENDENTE,
@@ -108,10 +110,16 @@ def require_login():
         user = query_one("SELECT id FROM users WHERE api_token_hash = ?", [hash_api_token(token)]) if token else None
         if user is None:
             return {"error": "Token non valido"}, 401
-        if request.method not in ("GET", "HEAD"):
+        # eccezione unica: POST /mcp (server MCP, leaf_mcp_server.py), dove ogni tool decide
+        # da sé cosa può fare — oggi tutti in sola lettura
+        if request.method not in ("GET", "HEAD") and request.endpoint != MCP_ENDPOINT:
             return {"error": "Il token API consente solo la lettura"}, 403
         g.api_user_id = user["id"]
         return None
+    if request.endpoint == MCP_ENDPOINT:
+        # /mcp solo con token, mai con il cookie: una pagina web aperta nel browser non deve
+        # poter usare la sessione dell'utente per chiamare i tool
+        return {"error": "Serve un token API (Authorization: Bearer)"}, 401
     if "user_id" not in session:
         return {"error": "Non autenticato"}, 401
 

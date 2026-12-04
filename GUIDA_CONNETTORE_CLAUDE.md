@@ -103,6 +103,7 @@ Se vuoi riferirti a un task preciso, puoi citare il suo numero (`#626`): è quel
 | Claude non mostra lo strumento Leaf | Hai riavviato Claude Desktop *completamente*? Il file JSON è valido (virgole e parentesi, backslash raddoppiati)? In Impostazioni → Sviluppatore il server `leaf` deve risultare *running*. |
 | *"Impossibile raggiungere Leaf"* | Sei collegato alla rete aziendale o alla VPN? Prova ad aprire `http://192.168.13.114:8000` nel browser. Se non si apre nemmeno lì, il server Leaf è spento o irraggiungibile: avvisa l'amministratore. |
 | *"Token non valido o revocato"* | Il token è stato copiato per intero, senza spazi? Se sì, chiedine uno nuovo all'amministratore. |
+| *"Il server Leaf non ha ancora l'endpoint /mcp"* | Il tuo `leaf_mcp.py` è più recente del server Leaf: avvisa l'amministratore. |
 | *"Connettore non configurato"* | Mancano `LEAF_URL` o `LEAF_TOKEN` nel blocco `env` del file di configurazione. |
 | Il server `leaf` risulta in errore | Controlla che `command` punti a un vero `python.exe` e che `args` punti al file `leaf_mcp.py` nel posto giusto. Il log si trova in `%APPDATA%\Claude\logs\mcp-server-leaf.log`. |
 | Claude non trova un task che vedi in Leaf | Il connettore mostra gli stessi task del tuo utente. Prova con `search_tasks` ("cerca ...") e verifica di aver usato lo stesso utente. |
@@ -126,7 +127,9 @@ Una tantum, sul PC dove gira il server Leaf:
    Il token viene mostrato una sola volta (nel database si conserva solo l'hash). Consegnalo al collega in modo riservato. Rieseguire il comando per lo stesso utente emette un nuovo token e **invalida il precedente**.
 4. **Revoca un accesso**: `python manage_users.py revoke-token --username mario`.
 
+**Come è fatto.** `leaf_mcp.py` sui PC è solo un ponte: inoltra ogni richiesta di Claude a `POST /mcp` sul server Leaf, dove stanno tutti gli strumenti (`leaf_mcp_server.py`). Per aggiungere o modificare uno strumento basta aggiornare e riavviare il server: **sui PC dei colleghi non va reinstallato nulla**. (Chi avesse ancora la prima versione dello script, quella che conteneva gli strumenti, continua a funzionare, ma conviene sostituirla con la nuova.)
+
 Note:
-- Il token identifica l'utente come il login, ma consente **solo richieste in lettura** (GET): qualunque tentativo di scrittura riceve `403`. Ogni collega vede solo ciò che vedrebbe accedendo da browser; un superuser con token vede comunque solo i propri dati, non la vista di supervisione.
+- Il token identifica l'utente come il login, ma sulle normali pagine/API di Leaf consente **solo richieste in lettura** (GET): qualunque tentativo di scrittura riceve `403`. L'unica eccezione è `POST /mcp`, l'ingresso del connettore, dove oggi tutti gli strumenti sono comunque di sola lettura. `/mcp` accetta solo il token, non il login del browser. Ogni collega vede solo ciò che vedrebbe accedendo da browser; un superuser con token vede comunque solo i propri dati, non la vista di supervisione.
 - Leaf gira in HTTP semplice sulla LAN: il token viaggia in chiaro sulla rete interna, come già le password del login. Non esporre Leaf fuori dalla rete aziendale senza HTTPS.
 - Per verificare il connettore senza Claude, dal PC del collega: `curl -H "Authorization: Bearer <token>" http://192.168.13.114:8000/me` deve rispondere con il suo utente.
