@@ -11,17 +11,44 @@ Con il connettore Leaf puoi fare a Claude domande sui tuoi task in linguaggio na
 ## Cosa ti serve
 
 1. **Claude Desktop** installato e con il tuo account attivo.
-2. **Python 3.9 o successivo** sul tuo PC. Per controllare, apri PowerShell e scrivi `python --version`. Se non risponde con un numero di versione, installalo da python.org (spunta *"Add python.exe to PATH"* durante l'installazione). Non servono pacchetti aggiuntivi.
-3. **Il tuo token personale**, che ti dà l'amministratore di Leaf. Assomiglia a `leaf_Ab3...` ed è **come una password**: non condividerlo e non scriverlo in chat o nelle email.
-4. Il file **`leaf_mcp.py`** (te lo dà l'amministratore, oppure lo trovi nella cartella `leaf_mcp` del progetto Leaf).
+2. **Il tuo token personale**, che ti dà l'amministratore di Leaf. Assomiglia a `leaf_Ab3...` ed è **come una password**: non condividerlo e non scriverlo in chat o nelle email.
+3. Il file **`leaf.mcpb`** (te lo dà l'amministratore, oppure lo trovi nella cartella `leaf_mcp` del progetto Leaf).
 
-## Installazione (5 minuti, una sola volta)
+Non serve installare Python né altro: l'estensione usa il motore già incluso in Claude Desktop.
 
-### 1. Copia lo script
+## Installazione (2 minuti, una sola volta)
+
+1. **Fai doppio clic su `leaf.mcpb`**: si apre Claude Desktop con la scheda di installazione dell'estensione *Leaf*. Se il doppio clic non funziona, apri Claude Desktop → **Impostazioni → Estensioni** e trascina il file nella finestra (oppure, in *Impostazioni avanzate*, usa *Installa estensione…* e scegli il file).
+2. Clicca **Installa**.
+3. Compila le due impostazioni richieste:
+   - **Indirizzo di Leaf**: lascia quello proposto (`http://192.168.13.114:8000`) salvo indicazioni diverse;
+   - **Token personale**: incolla il tuo token. Claude Desktop lo conserva cifrato in *Gestione credenziali* di Windows.
+4. Assicurati che l'estensione risulti **attiva** e passa alla verifica (sotto).
+
+Se in *Impostazioni* non vedi la sezione *Estensioni*, o l'installazione è bloccata, probabilmente le estensioni sono disattivate dalle impostazioni aziendali di Claude: chiedi all'amministratore, oppure usa l'installazione manuale qui sotto.
+
+### Verifica
+
+Apri una nuova conversazione e scrivi:
+
+> Con quale utente sei connesso a Leaf?
+
+Claude può chiederti il permesso di usare lo strumento Leaf: scegli *Consenti* (o *Consenti sempre*, se non vuoi essere interpellato ogni volta). Se risponde con il tuo nome utente, è tutto pronto.
+
+**Aggiornamenti:** gli strumenti di Leaf si aggiornano sul server, non serve reinstallare nulla. Solo se l'amministratore ti dà un nuovo `leaf.mcpb`, ripeti i passi 1-2.
+
+## Installazione manuale (alternativa, richiede Python)
+
+Usala solo se l'estensione non si può installare.
+
+1. **Python 3.9 o successivo** sul tuo PC. Per controllare, apri PowerShell e scrivi `python --version`. Se non risponde con un numero di versione, installalo da python.org (spunta *"Add python.exe to PATH"* durante l'installazione). Non servono pacchetti aggiuntivi.
+2. Il file **`leaf_mcp.py`** (cartella `leaf_mcp` del progetto Leaf).
+
+### A. Copia lo script
 
 Metti `leaf_mcp.py` in una cartella locale del tuo PC, ad esempio `C:\Leaf\leaf_mcp.py`. Il percorso non deve cambiare dopo la configurazione.
 
-### 2. Trova il percorso di Python
+### B. Trova il percorso di Python
 
 In PowerShell:
 
@@ -31,7 +58,7 @@ In PowerShell:
 
 Annota il risultato, ad esempio `C:\Users\mario\AppData\Local\Programs\Python\Python313\python.exe`. Se il percorso contiene `WindowsApps`, è il collegamento del Microsoft Store e a volte non funziona con Claude Desktop: in quel caso installa Python da python.org.
 
-### 3. Modifica la configurazione di Claude Desktop
+### C. Modifica la configurazione di Claude Desktop
 
 1. In Claude Desktop apri **Impostazioni → Sviluppatore → Modifica configurazione**. Si apre la cartella con il file `claude_desktop_config.json` (di solito in `%APPDATA%\Claude\`).
 2. Apri il file con il Blocco note.
@@ -53,7 +80,7 @@ Annota il risultato, ad esempio `C:\Users\mario\AppData\Local\Programs\Python\Py
 ```
 
 Sostituisci:
-- `command`: il percorso di Python del passo 2;
+- `command`: il percorso di Python del passo B;
 - `args`: il percorso dove hai messo `leaf_mcp.py`;
 - `LEAF_TOKEN`: il tuo token personale.
 
@@ -62,17 +89,9 @@ Attenzione ai dettagli:
 - Se il file contiene già altri server sotto `"mcpServers"`, **non** incollare tutto: aggiungi solo il blocco `"leaf": { ... }` accanto agli altri, separato da una virgola.
 - Se il file contiene già altre impostazioni, aggiungi `"mcpServers"` senza cancellarle.
 
-### 4. Riavvia Claude Desktop
+### D. Riavvia Claude Desktop e verifica
 
-Chiudilo **completamente**, non solo la finestra: clic destro sull'icona nell'area di notifica (vicino all'orologio) e *Esci*, poi riaprilo.
-
-### 5. Verifica
-
-Apri una nuova conversazione e scrivi:
-
-> Con quale utente sei connesso a Leaf?
-
-Claude può chiederti il permesso di usare lo strumento Leaf: scegli *Consenti* (o *Consenti sempre*, se non vuoi essere interpellato ogni volta). Se risponde con il tuo nome utente, è tutto pronto.
+Chiudilo **completamente**, non solo la finestra: clic destro sull'icona nell'area di notifica (vicino all'orologio) e *Esci*, poi riaprilo. Poi fai la verifica descritta sopra.
 
 ## Cosa puoi chiedere
 
@@ -100,15 +119,15 @@ Se vuoi riferirti a un task preciso, puoi citare il suo numero (`#626`): è quel
 
 | Sintomo | Cosa controllare |
 |---|---|
-| Claude non mostra lo strumento Leaf | Hai riavviato Claude Desktop *completamente*? Il file JSON è valido (virgole e parentesi, backslash raddoppiati)? In Impostazioni → Sviluppatore il server `leaf` deve risultare *running*. |
+| Claude non mostra lo strumento Leaf | Con l'estensione: in *Impostazioni → Estensioni* *Leaf* deve essere attiva. Con l'installazione manuale: hai riavviato Claude Desktop *completamente*? Il file JSON è valido (virgole e parentesi, backslash raddoppiati)? In Impostazioni → Sviluppatore il server `leaf` deve risultare *running*. |
 | *"Impossibile raggiungere Leaf"* | Sei collegato alla rete aziendale o alla VPN? Prova ad aprire `http://192.168.13.114:8000` nel browser. Se non si apre nemmeno lì, il server Leaf è spento o irraggiungibile: avvisa l'amministratore. |
 | *"Token non valido o revocato"* | Il token è stato copiato per intero, senza spazi? Se sì, chiedine uno nuovo all'amministratore. |
 | *"Il server Leaf non ha ancora l'endpoint /mcp"* | Il tuo `leaf_mcp.py` è più recente del server Leaf: avvisa l'amministratore. |
-| *"Connettore non configurato"* | Mancano `LEAF_URL` o `LEAF_TOKEN` nel blocco `env` del file di configurazione. |
-| Il server `leaf` risulta in errore | Controlla che `command` punti a un vero `python.exe` e che `args` punti al file `leaf_mcp.py` nel posto giusto. Il log si trova in `%APPDATA%\Claude\logs\mcp-server-leaf.log`. |
+| *"Connettore non configurato"* | Con l'estensione: compila indirizzo e token nelle sue impostazioni. Con l'installazione manuale: mancano `LEAF_URL` o `LEAF_TOKEN` nel blocco `env` del file di configurazione. |
+| Il server `leaf` risulta in errore (installazione manuale) | Controlla che `command` punti a un vero `python.exe` e che `args` punti al file `leaf_mcp.py` nel posto giusto. Il log si trova in `%APPDATA%\Claude\logs\mcp-server-leaf.log`. |
 | Claude non trova un task che vedi in Leaf | Il connettore mostra gli stessi task del tuo utente. Prova con `search_tasks` ("cerca ...") e verifica di aver usato lo stesso utente. |
 
-Se cambi PC, copia di nuovo lo script e rifai la configurazione con lo stesso token (o chiedine uno nuovo).
+Se cambi PC, reinstalla l'estensione (o rifai l'installazione manuale) con lo stesso token, o chiedine uno nuovo.
 
 ---
 
@@ -127,7 +146,9 @@ Una tantum, sul PC dove gira il server Leaf:
    Il token viene mostrato una sola volta (nel database si conserva solo l'hash). Consegnalo al collega in modo riservato. Rieseguire il comando per lo stesso utente emette un nuovo token e **invalida il precedente**.
 4. **Revoca un accesso**: `python manage_users.py revoke-token --username mario`.
 
-**Come è fatto.** `leaf_mcp.py` sui PC è solo un ponte: inoltra ogni richiesta di Claude a `POST /mcp` sul server Leaf, dove stanno tutti gli strumenti (`leaf_mcp_server.py`). Per aggiungere o modificare uno strumento basta aggiornare e riavviare il server: **sui PC dei colleghi non va reinstallato nulla**. (Chi avesse ancora la prima versione dello script, quella che conteneva gli strumenti, continua a funzionare, ma conviene sostituirla con la nuova.)
+**Estensione `leaf.mcpb`.** È il file da consegnare ai colleghi (si trova in `leaf_mcp/`). Va rigenerata solo se cambiano `leaf_mcp/mcpb/manifest.json` o `leaf_mcp/mcpb/server/index.js`: alza `version` nel manifest e lancia `python leaf_mcp/build_mcpb.py`.
+
+**Come è fatto.** L'estensione (o `leaf_mcp.py`, nell'installazione manuale) sui PC è solo un ponte: inoltra ogni richiesta di Claude a `POST /mcp` sul server Leaf, dove stanno tutti gli strumenti (`leaf_mcp_server.py`). Per aggiungere o modificare uno strumento basta aggiornare e riavviare il server: **sui PC dei colleghi non va reinstallato nulla**. (Chi avesse ancora la prima versione dello script, quella che conteneva gli strumenti, continua a funzionare, ma conviene sostituirla con la nuova.)
 
 Note:
 - Il token identifica l'utente come il login, ma sulle normali pagine/API di Leaf consente **solo richieste in lettura** (GET): qualunque tentativo di scrittura riceve `403`. L'unica eccezione è `POST /mcp`, l'ingresso del connettore, dove oggi tutti gli strumenti sono comunque di sola lettura. `/mcp` accetta solo il token, non il login del browser. Ogni collega vede solo ciò che vedrebbe accedendo da browser; un superuser con token vede comunque solo i propri dati, non la vista di supervisione.

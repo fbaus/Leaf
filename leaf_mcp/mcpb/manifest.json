@@ -1,0 +1,53 @@
+{
+  "manifest_version": "0.3",
+  "name": "leaf",
+  "display_name": "Leaf",
+  "version": "2.0.0",
+  "description": "Interroga i tuoi task di Leaf (sola lettura) dalla rete aziendale.",
+  "long_description": "Permette a Claude di leggere i tuoi task, le note, le checklist e il carico di lavoro su Leaf, il gestore di attività aziendale. Sola lettura: non può creare, modificare o cancellare nulla. Funziona solo in rete aziendale o in VPN.",
+  "author": {
+    "name": "Leaf"
+  },
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": {
+        "LEAF_URL": "${user_config.leaf_url}",
+        "LEAF_TOKEN": "${user_config.leaf_token}"
+      }
+    }
+  },
+  "tools": [
+    { "name": "whoami", "description": "Con quale utente Leaf è connesso il connettore." },
+    { "name": "list_tasks", "description": "Elenca i task, con filtri per progetto, stato, scadenza, esecutore, testo." },
+    { "name": "search_tasks", "description": "Cerca testo in tutti i task." },
+    { "name": "get_task", "description": "Dettaglio di un task: date, dipendenze, sotto-attività, checklist, note." },
+    { "name": "get_task_tree", "description": "Struttura ad albero dei progetti." },
+    { "name": "get_notes", "description": "Note datate di un task o del suo sottoalbero." },
+    { "name": "get_workload", "description": "Carico di lavoro per utente." }
+  ],
+  "tools_generated": true,
+  "user_config": {
+    "leaf_url": {
+      "type": "string",
+      "title": "Indirizzo di Leaf",
+      "description": "Indirizzo del server Leaf in rete aziendale.",
+      "default": "http://192.168.13.114:8000",
+      "required": true
+    },
+    "leaf_token": {
+      "type": "string",
+      "title": "Token personale",
+      "description": "Il token che ti ha dato l'amministratore di Leaf (inizia con leaf_). È come una password: non condividerlo.",
+      "sensitive": true,
+      "required": true
+    }
+  },
+  "compatibility": {
+    "platforms": ["win32", "darwin"],
+    "runtimes": { "node": ">=16.0.0" }
+  }
+}
