@@ -37,7 +37,7 @@ Apri una **nuova** conversazione (quelle già aperte non vedono gli strumenti ag
 
 Claude può chiederti il permesso di usare lo strumento Leaf: scegli *Consenti* (o *Consenti sempre*, se non vuoi essere interpellato ogni volta). Se risponde con il tuo nome utente, è tutto pronto.
 
-**Aggiornamenti:** gli strumenti di Leaf si aggiornano sul server, non serve reinstallare nulla. Solo se l'amministratore ti dà un nuovo `leaf.mcpb`, ripeti i passi 1-3 (e controlla che resti attiva).
+**Aggiornamenti:** gli strumenti di Leaf si aggiornano sul server, non serve reinstallare nulla; per vedere strumenti nuovi basta spegnere e riaccendere l'estensione (Claude Desktop ne legge l'elenco solo all'avvio). Solo se l'amministratore ti dà un nuovo `leaf.mcpb`, ripeti i passi 1-3 (e controlla che resti attiva).
 
 ## Installazione manuale (alternativa, richiede Python)
 
@@ -155,7 +155,7 @@ Una tantum, sul PC dove gira il server Leaf:
 
    Il token viene mostrato una sola volta (nel database si conserva solo l'hash). Consegnalo al collega in modo riservato. Rieseguire il comando per lo stesso utente emette un nuovo token e **invalida il precedente**.
 4. **Revoca un accesso**: `python manage_users.py revoke-token --username mario`.
-5. **Abilita la creazione di nodi** (di default il token è in sola lettura): `python manage_users.py grant-token-write --username mario`; per tornare alla sola lettura: `revoke-token-write`. `list-users` mostra chi ha il token e con quali permessi. Vale subito, senza riavviare il server e senza che il collega reinstalli nulla (deve solo aprire una nuova conversazione).
+5. **Abilita la creazione di nodi** (di default il token è in sola lettura): `python manage_users.py grant-token-write --username mario`; per tornare alla sola lettura: `revoke-token-write`. `list-users` mostra chi ha il token e con quali permessi. Vale subito lato server, senza riavviarlo. Il collega non deve reinstallare nulla, ma deve **riavviare l'estensione** (in *Impostazioni → Estensioni* spegnere e riaccendere *Leaf*, oppure chiudere del tutto e riaprire Claude Desktop): Claude Desktop legge l'elenco degli strumenti solo all'avvio dell'estensione, e una nuova conversazione non basta.
 6. **Registro delle scritture**: ogni creazione tentata tramite Claude finisce nella tabella `mcp_audit_log` (utente, strumento, dati, esito, id del nodo creato).
 
 **Estensione `leaf.mcpb`.** È il file da consegnare ai colleghi (si trova in `leaf_mcp/`). Va rigenerata solo se cambiano `leaf_mcp/mcpb/manifest.json` o `leaf_mcp/mcpb/server/index.js`: alza `version` nel manifest e lancia `python leaf_mcp/build_mcpb.py`.
