@@ -18,24 +18,25 @@ Non serve installare Python né altro: l'estensione usa il motore già incluso i
 
 ## Installazione (2 minuti, una sola volta)
 
-1. **Fai doppio clic su `leaf.mcpb`**: si apre Claude Desktop con la scheda di installazione dell'estensione *Leaf*. Se il doppio clic non funziona, apri Claude Desktop → **Impostazioni → Estensioni** e trascina il file nella finestra (oppure, in *Impostazioni avanzate*, usa *Installa estensione…* e scegli il file).
-2. Clicca **Installa**.
-3. Compila le due impostazioni richieste:
+1. Salva `leaf.mcpb` in una cartella del tuo PC (es. *Documenti*).
+2. In Claude Desktop apri **Impostazioni → Estensioni → Impostazioni avanzate** e, nella sezione per sviluppatori, clicca **Installa estensione…**; scegli il file `leaf.mcpb`.
+   *Non fare doppio clic sul file e non trascinarlo nella finestra: con Claude Desktop installato dal Microsoft Store non funziona (al doppio clic si apre un terminale vuoto).*
+3. Clicca **Installa** e compila le due impostazioni richieste:
    - **Indirizzo di Leaf**: lascia quello proposto (`http://192.168.13.114:8000`) salvo indicazioni diverse;
    - **Token personale**: incolla il tuo token. Claude Desktop lo conserva cifrato in *Gestione credenziali* di Windows.
-4. Assicurati che l'estensione risulti **attiva** e passa alla verifica (sotto).
+4. **Attiva l'estensione a mano**: in **Impostazioni → Estensioni** accendi l'interruttore sulla riga *Leaf*. Claude Desktop non la attiva da solo, e finché è spenta Claude risponde che non esiste nessun connettore Leaf.
 
 Se in *Impostazioni* non vedi la sezione *Estensioni*, o l'installazione è bloccata, probabilmente le estensioni sono disattivate dalle impostazioni aziendali di Claude: chiedi all'amministratore, oppure usa l'installazione manuale qui sotto.
 
 ### Verifica
 
-Apri una nuova conversazione e scrivi:
+Apri una **nuova** conversazione (quelle già aperte non vedono gli strumenti aggiunti dopo) e scrivi:
 
 > Con quale utente sei connesso a Leaf?
 
 Claude può chiederti il permesso di usare lo strumento Leaf: scegli *Consenti* (o *Consenti sempre*, se non vuoi essere interpellato ogni volta). Se risponde con il tuo nome utente, è tutto pronto.
 
-**Aggiornamenti:** gli strumenti di Leaf si aggiornano sul server, non serve reinstallare nulla. Solo se l'amministratore ti dà un nuovo `leaf.mcpb`, ripeti i passi 1-2.
+**Aggiornamenti:** gli strumenti di Leaf si aggiornano sul server, non serve reinstallare nulla. Solo se l'amministratore ti dà un nuovo `leaf.mcpb`, ripeti i passi 1-3 (e controlla che resti attiva).
 
 ## Installazione manuale (alternativa, richiede Python)
 
