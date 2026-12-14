@@ -416,6 +416,28 @@ def tool_get_workload(_args):
     return "\n".join(out) if out else "Nessun dato di carico di lavoro."
 
 
+def leaf_data_lost_on_conversion(task):
+    """Cosa perderebbe (o vedrebbe sovrascritto) una foglia diventando ramo: stato,
+    date (ricalcolate dai figli), stima, assegnatario, dipendenze, focus, delega.
+    Lista vuota = foglia "vuota" (tipicamente appena creata): conversione innocua."""
+    lost = []
+    if task.get("label") != "APERTO":
+        lost.append("stato di chiusura")
+    if task.get("execution_date") or task.get("deadline"):
+        lost.append("date (verrebbero ricalcolate dai sotto-nodi)")
+    if task.get("estimated_days") is not None:
+        lost.append("stima")
+    if task.get("assegnato"):
+        lost.append("assegnatario")
+    if task.get("dependency_ids"):
+        lost.append("dipendenze")
+    if task.get("focus"):
+        lost.append("focus")
+    if task.get("executor_user_id") is not None or task.get("ticket_owner_id") is not None:
+        lost.append("delega")
+    return lost
+
+
 def tool_create_task(args):
     title = (args.get("title") or "").strip()
     if not title:
@@ -432,13 +454,16 @@ def tool_create_task(args):
         parent = by_id.get(parent_id)
         if parent is None:
             raise LeafError(f"Nodo padre #{parent_id} non trovato (o non visibile al tuo utente).")
-        if is_leaf(parent) and not args.get("convert_leaf"):
-            # in Leaf aggiungere un figlio a una foglia la trasforma in ramo, e la foglia
-            # perde stato, assegnatario, stima e dipendenze: mai senza un sì esplicito
+        lost = leaf_data_lost_on_conversion(parent) if is_leaf(parent) else []
+        if lost and not args.get("convert_leaf"):
+            # in Leaf aggiungere un figlio a una foglia la trasforma in ramo: se la foglia
+            # ha dati che andrebbero persi, mai senza un sì esplicito dell'utente. Una
+            # foglia vuota (es. il progetto appena creato) invece si converte senza chiedere
             raise LeafError(
-                f"#{parent_id} \"{parent['title']}\" è una foglia: aggiungendole un sotto-nodo diventa "
-                "un ramo e perde stato, assegnatario, stima e dipendenze. Chiedi conferma all'utente "
-                "e, solo se è d'accordo, richiama create_task con convert_leaf=true."
+                f"#{parent_id} \"{parent['title']}\" è una foglia con dati: aggiungendole un sotto-nodo "
+                f"diventa un ramo e perde {', '.join(lost)}. NON decidere tu: chiedi all'utente se vuole "
+                "procedere, e solo dopo un suo sì esplicito in questa conversazione richiama create_task "
+                "con convert_leaf=true."
             )
         payload["parent_id"] = parent_id
 
@@ -545,8 +570,10 @@ TOOLS = {
         "description": (
             "Crea un nuovo nodo in Leaf: un progetto radice (senza parent_id) o un sotto-nodo di un nodo "
             "esistente. È l'unica operazione di scrittura disponibile: non modifica né cancella nodi "
-            "esistenti. Prima di crearne più d'uno, riepiloga all'utente cosa stai per creare. Se il padre "
-            "è una foglia, diventerebbe un ramo: serve convert_leaf=true, solo dopo conferma dell'utente. "
+            "esistenti. Prima di crearne più d'uno, riepiloga all'utente cosa stai per creare. Sotto una "
+            "foglia vuota (es. un progetto appena creato) si possono aggiungere sotto-nodi liberamente; se "
+            "invece la foglia ha dati (date, stima, assegnatario, dipendenze...), lo strumento rifiuta e "
+            "serve convert_leaf=true, da usare SOLO dopo un sì esplicito dell'utente, mai deciso da te. "
             "Date in formato AAAA-MM-GG; con la data di esecuzione serve anche la deadline."
         ),
         "schema": {
@@ -559,7 +586,7 @@ TOOLS = {
                 "deadline": {"type": "string", "description": "Scadenza DL, AAAA-MM-GG (opzionale)."},
                 "estimated_days": {"type": "number", "description": "Tempo stimato in giorni (opzionale)."},
                 "project_code": {"type": "string", "description": "Codice progetto, solo per un progetto radice e se l'utente è autorizzato (opzionale)."},
-                "convert_leaf": {"type": "boolean", "description": "true solo se l'utente ha confermato di trasformare in ramo il padre che oggi è una foglia."},
+                "convert_leaf": {"type": "boolean", "description": "Serve solo se il padre è una foglia con dati: true SOLO dopo che l'utente ha detto sì esplicitamente in questa conversazione."},
             },
             "required": ["title"],
         },

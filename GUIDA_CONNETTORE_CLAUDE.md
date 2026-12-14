@@ -114,7 +114,7 @@ Dietro le quinte Claude dispone di questi strumenti di lettura: `whoami`, `list_
 Esempi: *"Crea sotto il progetto S495 un nodo 'Collaudo' con le sotto-attività 'Prova a vuoto' e 'Prova a carico'"*, oppure *"Trasforma questi appunti di riunione in attività sotto il progetto 034-2024"*.
 
 - **Claude Desktop ti chiede il permesso per ogni nodo creato.** Leggi cosa sta per creare e dove. Per lo strumento `create_task` **non scegliere "Consenti sempre"**: la conferma è la tua protezione contro un'interpretazione sbagliata.
-- Se il nodo padre è una **foglia**, aggiungendole un sotto-nodo diventa un ramo e perde stato, assegnatario, stima e dipendenze (come quando lo fai dal browser). Claude in quel caso si ferma e ti chiede conferma.
+- Se il nodo padre è una **foglia con dei dati** (date, stima, assegnatario, dipendenze...), aggiungendole un sotto-nodo diventa un ramo e quei dati si perdono (come quando lo fai dal browser): Claude in quel caso deve fermarsi e chiederti conferma. Sotto una foglia vuota, per esempio un progetto appena creato, procede senza chiedere.
 - Ogni creazione fatta tramite Claude viene registrata sul server (chi, quando, cosa).
 
 Se vuoi riferirti a un task preciso, puoi citare il suo numero (`#626`): è quello che Claude mostra nelle risposte.
