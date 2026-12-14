@@ -107,13 +107,19 @@ def require_login():
     auth_header = request.headers.get("Authorization", "")
     if auth_header.startswith("Bearer "):
         token = auth_header[len("Bearer "):].strip()
-        user = query_one("SELECT id FROM users WHERE api_token_hash = ?", [hash_api_token(token)]) if token else None
+        user = query_one(
+            "SELECT id, api_token_can_write FROM users WHERE api_token_hash = ?", [hash_api_token(token)]
+        ) if token else None
         if user is None:
             return {"error": "Token non valido"}, 401
-        # eccezione unica: POST /mcp (server MCP, leaf_mcp_server.py), dove ogni tool decide
-        # da sé cosa può fare — oggi tutti in sola lettura
+        # due sole eccezioni alla sola lettura:
+        # - POST /mcp stesso (server MCP, leaf_mcp_server.py), l'ingresso del connettore;
+        # - le scritture che un tool di /mcp inoltra internamente alla route vera
+        #   (g.mcp_internal_write, impostabile solo da codice del server, mai da una
+        #   richiesta esterna), e solo per utenti abilitati (grant-token-write)
         if request.method not in ("GET", "HEAD") and request.endpoint != MCP_ENDPOINT:
-            return {"error": "Il token API consente solo la lettura"}, 403
+            if not (getattr(g, "mcp_internal_write", False) and user["api_token_can_write"]):
+                return {"error": "Il token API consente solo la lettura"}, 403
         g.api_user_id = user["id"]
         return None
     if request.endpoint == MCP_ENDPOINT:

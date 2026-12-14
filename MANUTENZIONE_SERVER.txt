@@ -68,6 +68,7 @@ e) Migrazioni del database — lanciarle SEMPRE tutte, ad ogni aggiornamento.
     .\venv\Scripts\python.exe migrate_ticket_owner.py
     .\venv\Scripts\python.exe migrate_branch_closed.py
     .\venv\Scripts\python.exe migrate_api_tokens.py
+    .\venv\Scripts\python.exe migrate_mcp_write.py
         atteso per ciascuna:  "... già presente." (o "... aggiunta.") + "Migrazione completata."
 
 f) Riavvia
@@ -116,5 +117,8 @@ Sul server usare sempre il Python del venv:
     .\venv\Scripts\python.exe manage_users.py create-token --username mario
         (mostra il token UNA sola volta; rilanciarlo invalida quello vecchio)
     .\venv\Scripts\python.exe manage_users.py revoke-token --username mario
+    .\venv\Scripts\python.exe manage_users.py grant-token-write --username mario
+        (il token può anche CREARE nodi tramite Claude; default: sola lettura)
+    .\venv\Scripts\python.exe manage_users.py revoke-token-write --username mario
 Questi comandi non richiedono di fermare il servizio.
 Altri comandi utenti: vedi comandi_gestione_utenti.txt

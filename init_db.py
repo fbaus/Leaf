@@ -6,6 +6,7 @@ conn = sqlite3.connect(DB_PATH)
 cursor = conn.cursor()
 
 cursor.executescript("""
+DROP TABLE IF EXISTS mcp_audit_log;
 DROP TABLE IF EXISTS notes;
 DROP TABLE IF EXISTS task_dependencies;
 DROP TABLE IF EXISTS tasks;
@@ -19,6 +20,8 @@ CREATE TABLE users (
   can_set_project_code   INTEGER NOT NULL DEFAULT 0 CHECK (can_set_project_code IN (0,1)),
   -- SHA-256 del token API personale (connettore MCP per Claude): mai il token in chiaro
   api_token_hash         TEXT,
+  -- 1 = il token può anche scrivere tramite /mcp (connettore Claude); default sola lettura
+  api_token_can_write    INTEGER NOT NULL DEFAULT 0 CHECK (api_token_can_write IN (0,1)),
   created_at            TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
@@ -133,6 +136,19 @@ CREATE TABLE planning_blocks (
 );
 CREATE INDEX idx_planning_blocks_day ON planning_blocks(day);
 CREATE INDEX idx_planning_blocks_task_id ON planning_blocks(task_id);
+
+-- registro delle scritture fatte tramite il connettore Claude (/mcp). task_id è un
+-- semplice intero, non una FK: il registro deve sopravvivere alla cancellazione del task
+CREATE TABLE mcp_audit_log (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     INTEGER NOT NULL REFERENCES users(id),
+  tool        TEXT NOT NULL,
+  arguments   TEXT NOT NULL,
+  outcome     TEXT NOT NULL,
+  task_id     INTEGER,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX idx_mcp_audit_log_user ON mcp_audit_log(user_id, created_at);
 """)
 
 conn.commit()

@@ -4,7 +4,8 @@ Con il connettore Leaf puoi fare a Claude domande sui tuoi task in linguaggio na
 
 ## Cosa fa (e cosa non fa)
 
-- **Sola lettura**: Claude può leggere i tuoi task, le note, le checklist e il carico di lavoro. **Non può creare, modificare o cancellare nulla**. Il server Leaf rifiuta qualunque scrittura fatta con questo accesso.
+- **Lettura**: Claude può leggere i tuoi task, le note, le checklist e il carico di lavoro.
+- **Creazione di nodi, solo se abilitata**: se l'amministratore ha abilitato la scrittura per il tuo utente, Claude può anche **creare** nuovi nodi (progetti e sotto-attività). **Non può modificare né cancellare** nodi esistenti: quello si fa solo da Leaf nel browser. Senza abilitazione il connettore è in sola lettura e il server Leaf rifiuta qualunque scrittura.
 - **Vede solo i tuoi dati**, gli stessi che vedi tu accedendo a Leaf dal browser (i tuoi task e quelli che hai delegato). Non vede l'albero degli altri colleghi.
 - **Funziona solo in rete aziendale** (o in VPN): il connettore parla direttamente con il server Leaf, che non è raggiungibile da internet.
 
@@ -108,6 +109,14 @@ Claude sceglie da solo lo strumento giusto. Alcuni esempi:
 
 Dietro le quinte Claude dispone di questi strumenti di lettura: `whoami`, `list_tasks`, `search_tasks`, `get_task`, `get_task_tree`, `get_notes`, `get_workload`.
 
+### Creare nodi (se abilitato)
+
+Esempi: *"Crea sotto il progetto S495 un nodo 'Collaudo' con le sotto-attività 'Prova a vuoto' e 'Prova a carico'"*, oppure *"Trasforma questi appunti di riunione in attività sotto il progetto 034-2024"*.
+
+- **Claude Desktop ti chiede il permesso per ogni nodo creato.** Leggi cosa sta per creare e dove. Per lo strumento `create_task` **non scegliere "Consenti sempre"**: la conferma è la tua protezione contro un'interpretazione sbagliata.
+- Se il nodo padre è una **foglia**, aggiungendole un sotto-nodo diventa un ramo e perde stato, assegnatario, stima e dipendenze (come quando lo fai dal browser). Claude in quel caso si ferma e ti chiede conferma.
+- Ogni creazione fatta tramite Claude viene registrata sul server (chi, quando, cosa).
+
 Se vuoi riferirti a un task preciso, puoi citare il suo numero (`#626`): è quello che Claude mostra nelle risposte.
 
 ## Riservatezza: cose da sapere
@@ -146,12 +155,14 @@ Una tantum, sul PC dove gira il server Leaf:
 
    Il token viene mostrato una sola volta (nel database si conserva solo l'hash). Consegnalo al collega in modo riservato. Rieseguire il comando per lo stesso utente emette un nuovo token e **invalida il precedente**.
 4. **Revoca un accesso**: `python manage_users.py revoke-token --username mario`.
+5. **Abilita la creazione di nodi** (di default il token è in sola lettura): `python manage_users.py grant-token-write --username mario`; per tornare alla sola lettura: `revoke-token-write`. `list-users` mostra chi ha il token e con quali permessi. Vale subito, senza riavviare il server e senza che il collega reinstalli nulla (deve solo aprire una nuova conversazione).
+6. **Registro delle scritture**: ogni creazione tentata tramite Claude finisce nella tabella `mcp_audit_log` (utente, strumento, dati, esito, id del nodo creato).
 
 **Estensione `leaf.mcpb`.** È il file da consegnare ai colleghi (si trova in `leaf_mcp/`). Va rigenerata solo se cambiano `leaf_mcp/mcpb/manifest.json` o `leaf_mcp/mcpb/server/index.js`: alza `version` nel manifest e lancia `python leaf_mcp/build_mcpb.py`.
 
 **Come è fatto.** L'estensione (o `leaf_mcp.py`, nell'installazione manuale) sui PC è solo un ponte: inoltra ogni richiesta di Claude a `POST /mcp` sul server Leaf, dove stanno tutti gli strumenti (`leaf_mcp_server.py`). Per aggiungere o modificare uno strumento basta aggiornare e riavviare il server: **sui PC dei colleghi non va reinstallato nulla**. (Chi avesse ancora la prima versione dello script, quella che conteneva gli strumenti, continua a funzionare, ma conviene sostituirla con la nuova.)
 
 Note:
-- Il token identifica l'utente come il login, ma sulle normali pagine/API di Leaf consente **solo richieste in lettura** (GET): qualunque tentativo di scrittura riceve `403`. L'unica eccezione è `POST /mcp`, l'ingresso del connettore, dove oggi tutti gli strumenti sono comunque di sola lettura. `/mcp` accetta solo il token, non il login del browser. Ogni collega vede solo ciò che vedrebbe accedendo da browser; un superuser con token vede comunque solo i propri dati, non la vista di supervisione.
+- Il token identifica l'utente come il login, ma sulle normali pagine/API di Leaf consente **solo richieste in lettura** (GET): qualunque tentativo di scrittura riceve `403`. L'unica eccezione è `POST /mcp`, l'ingresso del connettore: lì l'unico strumento che scrive è `create_task`, visibile e utilizzabile solo dagli utenti abilitati con `grant-token-write`, e che passa dalle stesse regole di Leaf usate dal browser. `/mcp` accetta solo il token, non il login del browser. Ogni collega vede solo ciò che vedrebbe accedendo da browser; un superuser con token vede comunque solo i propri dati, non la vista di supervisione.
 - Leaf gira in HTTP semplice sulla LAN: il token viaggia in chiaro sulla rete interna, come già le password del login. Non esporre Leaf fuori dalla rete aziendale senza HTTPS.
 - Per verificare il connettore senza Claude, dal PC del collega: `curl -H "Authorization: Bearer <token>" http://192.168.13.114:8000/me` deve rispondere con il suo utente.

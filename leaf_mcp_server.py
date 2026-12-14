@@ -16,12 +16,15 @@ leggono i dati richiamando internamente le route GET esistenti con lo stesso tok
 i filtri di visibilità restano scritti una volta sola, nelle route.
 """
 
+import json
 from datetime import date
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
+
+from database import execute_db, query_one
 
 SERVER_NAME = "leaf"
-SERVER_VERSION = "2.0.0"
+SERVER_VERSION = "2.1.0"
 DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 
 mcp_bp = Blueprint("mcp", __name__)
@@ -57,6 +60,36 @@ def leaf_get(path):
     if response.status_code != 200:
         raise LeafError(f"Leaf ha risposto con errore HTTP {response.status_code}.")
     return response.get_json()
+
+
+def leaf_write(method, path, payload):
+    """Scrittura interna su una route di Leaf (la stessa usata dal browser, quindi con
+    tutte le sue validazioni e regole di dominio), con lo stesso token della richiesta
+    /mcp. Il token di per sé è in sola lettura: require_login lascia passare la scrittura
+    solo se arriva da qui (g.mcp_internal_write) e l'utente è abilitato. Torna
+    (status HTTP, corpo JSON)."""
+    g.mcp_internal_write = True
+    try:
+        response = current_app.test_client().open(
+            path, method=method, json=payload,
+            headers={"Authorization": request.headers.get("Authorization", "")},
+        )
+    finally:
+        g.mcp_internal_write = False
+    return response.status_code, (response.get_json(silent=True) or {})
+
+
+def user_can_write():
+    row = query_one("SELECT api_token_can_write FROM users WHERE id = ?", [g.api_user_id])
+    return bool(row and row["api_token_can_write"])
+
+
+def audit(tool, args, outcome, task_id=None):
+    """Registro di ogni scrittura tentata tramite Claude (tabella mcp_audit_log)."""
+    execute_db(
+        "INSERT INTO mcp_audit_log (user_id, tool, arguments, outcome, task_id) VALUES (?, ?, ?, ?, ?)",
+        (g.api_user_id, tool, json.dumps(args, ensure_ascii=False), outcome, task_id),
+    )
 
 
 def load_tasks():
@@ -383,6 +416,48 @@ def tool_get_workload(_args):
     return "\n".join(out) if out else "Nessun dato di carico di lavoro."
 
 
+def tool_create_task(args):
+    title = (args.get("title") or "").strip()
+    if not title:
+        raise LeafError("Indica il titolo del nuovo nodo in 'title'.")
+    payload = {"title": title}
+    for key in ("description", "execution_date", "deadline", "estimated_days", "project_code"):
+        if args.get(key) not in (None, ""):
+            payload[key] = args[key]
+
+    tasks, by_id = load_tasks()
+    parent = None
+    if args.get("parent_id") is not None:
+        parent_id = int(args["parent_id"])
+        parent = by_id.get(parent_id)
+        if parent is None:
+            raise LeafError(f"Nodo padre #{parent_id} non trovato (o non visibile al tuo utente).")
+        if is_leaf(parent) and not args.get("convert_leaf"):
+            # in Leaf aggiungere un figlio a una foglia la trasforma in ramo, e la foglia
+            # perde stato, assegnatario, stima e dipendenze: mai senza un sì esplicito
+            raise LeafError(
+                f"#{parent_id} \"{parent['title']}\" è una foglia: aggiungendole un sotto-nodo diventa "
+                "un ramo e perde stato, assegnatario, stima e dipendenze. Chiedi conferma all'utente "
+                "e, solo se è d'accordo, richiama create_task con convert_leaf=true."
+            )
+        payload["parent_id"] = parent_id
+
+    status, body = leaf_write("POST", "/tasks", payload)
+    if status != 201:
+        reason = body.get("error") or f"errore HTTP {status}"
+        audit("create_task", args, f"rifiutato: {reason}")
+        raise LeafError(f"Leaf non ha creato il nodo: {reason}")
+    new_id = body["id"]
+    audit("create_task", args, "creato", new_id)
+
+    tasks, by_id = load_tasks()
+    created = by_id.get(new_id)
+    text = "Creato: " + (task_line(created, by_id) if created else f"#{new_id} {title}")
+    if parent is not None and is_leaf(parent):
+        text += f"\n(#{parent['id']} \"{parent['title']}\" ora è un ramo.)"
+    return text
+
+
 TOOLS = {
     "whoami": {
         "fn": tool_whoami,
@@ -464,6 +539,31 @@ TOOLS = {
         "description": "Carico di lavoro per utente: progetti/deleghe attive di ciascuno con carico odierno e avanzamento.",
         "schema": {"type": "object", "properties": {}},
     },
+    "create_task": {
+        "fn": tool_create_task,
+        "write": True,
+        "description": (
+            "Crea un nuovo nodo in Leaf: un progetto radice (senza parent_id) o un sotto-nodo di un nodo "
+            "esistente. È l'unica operazione di scrittura disponibile: non modifica né cancella nodi "
+            "esistenti. Prima di crearne più d'uno, riepiloga all'utente cosa stai per creare. Se il padre "
+            "è una foglia, diventerebbe un ramo: serve convert_leaf=true, solo dopo conferma dell'utente. "
+            "Date in formato AAAA-MM-GG; con la data di esecuzione serve anche la deadline."
+        ),
+        "schema": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "Titolo (max 60 caratteri)."},
+                "parent_id": {"type": "integer", "description": "ID del nodo padre. Ometti per creare un progetto radice."},
+                "description": {"type": "string", "description": "Descrizione (opzionale)."},
+                "execution_date": {"type": "string", "description": "Data di esecuzione EX, AAAA-MM-GG (opzionale)."},
+                "deadline": {"type": "string", "description": "Scadenza DL, AAAA-MM-GG (opzionale)."},
+                "estimated_days": {"type": "number", "description": "Tempo stimato in giorni (opzionale)."},
+                "project_code": {"type": "string", "description": "Codice progetto, solo per un progetto radice e se l'utente è autorizzato (opzionale)."},
+                "convert_leaf": {"type": "boolean", "description": "true solo se l'utente ha confermato di trasformare in ramo il padre che oggi è una foglia."},
+            },
+            "required": ["title"],
+        },
+    },
 }
 
 
@@ -504,15 +604,30 @@ def handle(message):
     if method == "ping":
         return rpc_result(request_id, {})
     if method == "tools/list":
+        # gli strumenti di scrittura compaiono solo a chi è abilitato (grant-token-write)
+        can_write = user_can_write()
         return rpc_result(request_id, {"tools": [
-            {"name": name, "description": t["description"], "inputSchema": t["schema"]}
+            {
+                "name": name,
+                "description": t["description"],
+                "inputSchema": t["schema"],
+                "annotations": (
+                    {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False}
+                    if t.get("write") else {"readOnlyHint": True, "openWorldHint": False}
+                ),
+            }
             for name, t in TOOLS.items()
+            if can_write or not t.get("write")
         ]})
     if method == "tools/call":
         name = params.get("name")
         tool = TOOLS.get(name)
         if tool is None:
             return rpc_error(request_id, -32602, f"Tool sconosciuto: {name}")
+        if tool.get("write") and not user_can_write():
+            return rpc_result(request_id, tool_text(
+                "Il tuo token Leaf è di sola lettura: per creare nodi tramite Claude chiedi "
+                "all'amministratore di abilitarlo (manage_users.py grant-token-write).", is_error=True))
         try:
             return rpc_result(request_id, tool_text(tool["fn"](params.get("arguments") or {})))
         except LeafError as e:
