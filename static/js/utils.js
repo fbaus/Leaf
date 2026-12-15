@@ -113,6 +113,13 @@ export function isTicketOfMine(node, currentUserId) {
   return node.ticket_owner_id === currentUserId;
 }
 
+// banana "solitaria" di cui sono committente: nessun genitore visibile a me. Una banana
+// "agganciata" (lanciata da un mio nodo, vedi executor_parent_id in app.py) sta invece dentro
+// un mio progetto vero, quindi nell'Albero e nei filtri si comporta come ogni altro nodo
+export function isSolitaryTicketOfMine(node, currentUserId, tasksById) {
+  return isTicketOfMine(node, currentUserId) && (node.parent_id == null || !tasksById[node.parent_id]);
+}
+
 export function byId(tasks) {
   const map = {};
   tasks.forEach((t) => {

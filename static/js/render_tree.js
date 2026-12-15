@@ -12,7 +12,7 @@ import {
   STATUS_IN_LISTA,
 } from "./utils.js";
 import { deleteTask, setFocus, moveTask, resetAllNotifications } from "./api.js";
-import { openCreateModal, openEditModal } from "./modal.js";
+import { openCreateModal, openCreateTicketModal, openEditModal } from "./modal.js";
 import { showContextMenu } from "./context_menu.js";
 import { showConfirmDialog } from "./confirm_dialog.js";
 import { openGanttView, openGanttViewForAllProjects } from "./render_gantt.js";
@@ -163,6 +163,13 @@ function nodeContextMenuItems(node, hasChildren, isOwner) {
       disabled: !canAddChild,
       onClick: () => openCreateModal(node.id),
     });
+    // banana "agganciata": nuova foglia figlia delegata subito come banana, che resta qui
+    // per il committente anche dopo che l'esecutore l'ha sistemata nel proprio albero
+    items.push({
+      label: "🍌 Lancia una banana qui",
+      disabled: !canAddChild,
+      onClick: () => openCreateTicketModal(node.id),
+    });
   }
 
   items.push({
@@ -189,9 +196,13 @@ function nodeContextMenuItems(node, hasChildren, isOwner) {
 
   // mirror di delete_task in app.py: un superuser può sempre eliminare (anche nodi altrui,
   // non solo i propri); altrimenti solo il proprietario, mai un task delegato (executor_user_id
-  // set) né un ticket già chiuso (resta nel log del committente)
+  // set) né un ticket già chiuso (resta nel log del committente) — tranne il committente, che
+  // può ritirare una delega non ancora accettata eliminandola. Un ramo con deleghe aperte
+  // dentro lo rifiuta il backend, con l'elenco delle deleghe da annullare prima
   const isSuperuser = !!state.currentUser?.is_superuser;
-  const canDelete = isSuperuser || (
+  const isOwnPendingDelegation = node.committente_user_id === state.currentUser?.id
+    && node.delegation_status === "in_attesa";
+  const canDelete = isSuperuser || isOwnPendingDelegation || (
     isOwner
     && node.executor_user_id == null
     && !(node.ticket_owner_id != null && node.label === "CHIUSO")
@@ -247,19 +258,16 @@ function renderNode(node, searchText, tasksById) {
   // superuser può sempre prenderlo (bypassa tutto il resto, serve a poter fondere due
   // progetti paralleli); altrimenti un task delegato internamente ANCORATO nell'albero del
   // committente (il suo genitore attuale appartiene a lui) si sposta solo dal committente;
-  // un "ticket" (nessun genitore che appartiene al committente — non l'ha mai avuto, o
-  // l'esecutore l'ha già incorporato altrove) si sposta liberamente dall'esecutore, come un
-  // proprio nodo; per tutti gli altri nodi resta il solo owner, come prima
+  // un task delegato lo sposta il committente nel proprio albero; l'esecutore solo se è una
+  // banana (can_place, calcolato in GET /tasks: solitaria, o agganciata e già accettata —
+  // in quel caso sposta solo la propria posizione, quella del committente non cambia); per
+  // tutti gli altri nodi resta il solo owner, come prima
   const isSuperuser = !!state.currentUser?.is_superuser;
   let canDragOut;
   if (isSuperuser) {
     canDragOut = true;
   } else if (node.committente_user_id != null) {
-    const parent = node.parent_id != null ? tasksById[node.parent_id] : null;
-    const anchoredInCommittenteTree = parent != null && parent.owner_id === node.committente_user_id;
-    canDragOut = anchoredInCommittenteTree
-      ? node.committente_user_id === state.currentUser?.id
-      : node.executor_user_id === state.currentUser?.id;
+    canDragOut = node.committente_user_id === state.currentUser?.id || !!node.can_place;
   } else {
     canDragOut = isOwner;
   }
@@ -329,7 +337,20 @@ function renderNode(node, searchText, tasksById) {
   // a differenza di 🤝 che segnala solo le due fasi di attesa-decisione — vedi ticket_owner_id
   // in app.py. A sinistra del titolo, non a destra come gli altri badge.
   if (node.ticket_owner_id != null) {
-    row.appendChild(makeBadge("🍌", "Banana ricevuta da un collega", null, "delegation-badge"));
+    const tooltip = node.committente_user_id === state.currentUser?.id
+      ? `Banana lanciata a ${node.executor_username}`
+      : node.ticket_owner_id === state.currentUser?.id
+        ? "Banana lanciata (non assegnata)"
+        : "Banana ricevuta da un collega";
+    row.appendChild(makeBadge("🍌", tooltip, null, "delegation-badge"));
+  }
+
+  // il committente ha annullato la delega: il task è ora un'attività personale, l'avviso
+  // resta finché non si apre la Configurazione (vedi cancel_notice_from in app.py)
+  if (node.cancel_notice_username && node.owner_id === state.currentUser?.id) {
+    row.appendChild(makeBadge(
+      "🔔", `${node.cancel_notice_username} ha annullato la richiesta: apri la Configurazione`, null, "delegation-badge"
+    ));
   }
 
   row.appendChild(title);

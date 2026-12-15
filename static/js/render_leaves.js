@@ -3,7 +3,7 @@ import {
   isLeaf,
   isLeafForViewer,
   isOpenLeaf,
-  isTicketOfMine,
+  isSolitaryTicketOfMine,
   byId,
   rootTitle,
   rootProjectCode,
@@ -28,13 +28,17 @@ import { toggleDependencyHighlight } from "./deps_highlight.js";
 import { renderCalendarOverlay, CHART_ROW_HEIGHT, isWorkloadChartVisible } from "./render_calendar.js";
 import { showContextMenu } from "./context_menu.js";
 
-// esclude dal filtro "Progetti" solo le banane DI CUI SONO COMMITTENTE (isTicketOfMine): per
-// me non sono un progetto selezionabile, non ho una posizione nell'albero da cui filtrarle.
+// esclude dal filtro "Progetti" solo le banane solitarie DI CUI SONO COMMITTENTE: per me non
+// sono un progetto selezionabile, non ho una posizione nell'albero da cui filtrarle (quelle
+// agganciate a un mio nodo stanno dentro un mio progetto, che le filtra come sempre).
 // Per l'esecutore che le riceve, invece, sono un nodo come un altro — se ancora una radice a
 // sé, compaiono qui esattamente come un progetto di una foglia sola; se già incorporate in
 // un suo progetto reale, è quel progetto a comparire, come per qualunque discendente
 function getRootNodes(tasks) {
-  return tasks.filter((t) => t.parent_id === null && !isTicketOfMine(t, state.currentUser?.id));
+  const tasksById = byId(tasks);
+  return tasks.filter(
+    (t) => t.parent_id === null && !isSolitaryTicketOfMine(t, state.currentUser?.id, tasksById)
+  );
 }
 
 function isRootIncluded(rootId) {
@@ -151,7 +155,7 @@ function renderTable(mainPanel, tasksById) {
   // progetto. Per l'esecutore che l'ha ricevuta, invece, rispetta il filtro come chiunque
   // altro — è un nodo vero e proprio nel suo albero, dentro un progetto vero e selezionabile
   leaves = leaves.filter(
-    (n) => isTicketOfMine(n, state.currentUser?.id) || isRootIncluded(rootIdOf(n, tasksById))
+    (n) => isSolitaryTicketOfMine(n, state.currentUser?.id, tasksById) || isRootIncluded(rootIdOf(n, tasksById))
   );
   leaves = applyFrozenOrder(leaves, tasksById);
 

@@ -1718,14 +1718,27 @@ td.leaf-title-cell:hover {
 
 /* fuori dal <fieldset> (vedi #field-completamento-conferma in templates/index.html): resta
    cliccabile per il committente anche quando il resto del form è disabilitato */
-#field-completamento-conferma {
+#field-completamento-conferma,
+#field-annulla-delega {
   margin-top: 20px;
+}
+
+/* avviso all'esecutore di una delega annullata: in cima alla finestra, prima del form */
+#field-cancel-notice {
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border-left: 4px solid #e0a800;
 }
 
 .completamento-conferma-actions {
   display: flex;
   gap: 8px;
   margin-top: 8px;
+}
+
+.ticket-linked-parent {
+  cursor: pointer;
+  text-decoration: underline;
 }
 
 #field-assegnazione-executor-actions {

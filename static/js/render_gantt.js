@@ -477,7 +477,7 @@ function drawOutline(rows, visibleIds) {
     // spostarlo altrove — per un task delegato internamente solo il committente, mai
     // l'esecutore — e "accettare" un nodo trascinato come figlio, sempre e solo l'owner
     const canDragOut = node.committente_user_id != null
-      ? node.committente_user_id === state.currentUser?.id
+      ? node.committente_user_id === state.currentUser?.id || !!node.can_place
       : isOwner;
     if (canDragOut) attachDragSource(rowEl, node);
     if (isOwner) attachDropTarget(rowEl, node);

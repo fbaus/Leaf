@@ -1,7 +1,7 @@
 import {
   createTask, updateTask, setFocus, recomputeRollup,
   fetchUsers, delegateTask, acceptDelegation, acceptDelegationAsTicket, declineDelegation,
-  ackDelegationNotice, ackEscalation, confirmCompletion, rejectCompletion,
+  cancelDelegation, ackCancelNotice, ackDelegationNotice, ackEscalation, confirmCompletion, rejectCompletion,
 } from "./api.js";
 import {
   STATUS_META, CLOSED_STATUSES, BRANCH_CLOSED_STATUSES, isLeaf, buildTree,
@@ -61,6 +61,10 @@ const fieldAssegnazioneCommittenteInfo = document.getElementById("field-assegnaz
 const completamentoConfermaWrapper = document.getElementById("field-completamento-conferma");
 const confirmCompletionBtn = document.getElementById("confirm-completion-btn");
 const rejectCompletionBtn = document.getElementById("reject-completion-btn");
+const annullaDelegaWrapper = document.getElementById("field-annulla-delega");
+const cancelDelegationBtn = document.getElementById("cancel-delegation-btn");
+const cancelNoticeWrapper = document.getElementById("field-cancel-notice");
+const cancelNoticeText = document.getElementById("field-cancel-notice-text");
 const dependenciesSummary = document.getElementById("dependencies-summary");
 const dependenciesPickerBtn = document.getElementById("dependencies-picker-btn");
 const fieldFocusWrapper = document.getElementById("field-focus-wrapper");
@@ -253,6 +257,8 @@ function applyAssegnazioneCreateMode() {
   fieldAssegnazioneExecutorWrapper.classList.add("hidden");
   fieldAssegnazioneCommittenteWrapper.classList.add("hidden");
   completamentoConfermaWrapper.classList.add("hidden");
+  annullaDelegaWrapper.classList.add("hidden");
+  cancelNoticeWrapper.classList.add("hidden");
 }
 
 // creazione di un ticket: a differenza della creazione normale (solo testo libero, la
@@ -271,6 +277,8 @@ function applyAssegnazioneTicketCreateMode() {
   fieldAssegnazioneExecutorWrapper.classList.add("hidden");
   fieldAssegnazioneCommittenteWrapper.classList.add("hidden");
   completamentoConfermaWrapper.classList.add("hidden");
+  annullaDelegaWrapper.classList.add("hidden");
+  cancelNoticeWrapper.classList.add("hidden");
 }
 
 // nodo esistente: 3 stati mutuamente esclusivi in base a chi guarda e se è già delegato
@@ -280,6 +288,17 @@ function applyAssegnazioneSection(node, isOwner) {
   fieldAssegnazioneExecutorWrapper.classList.add("hidden");
   fieldAssegnazioneCommittenteWrapper.classList.add("hidden");
   completamentoConfermaWrapper.classList.add("hidden");
+  annullaDelegaWrapper.classList.add("hidden");
+  cancelNoticeWrapper.classList.add("hidden");
+
+  // il committente ha annullato la delega: il task è diventato un'attività personale
+  // dell'esecutore, che lo legge qui (l'avviso si spegne all'apertura, vedi openEditModal)
+  if (isOwner && node.cancel_notice_username) {
+    cancelNoticeText.textContent =
+      `«${node.title}» non serve più: ${node.cancel_notice_username} ha annullato la richiesta. `
+      + "Resta nel tuo albero come attività tua: puoi continuarla o eliminarla quando vuoi.";
+    cancelNoticeWrapper.classList.remove("hidden");
+  }
 
   const delegatedInternally = node.executor_user_id != null;
   // per il committente il nodo resta "quella foglia delegata" anche se l'esecutore l'ha
@@ -299,6 +318,19 @@ function applyAssegnazioneSection(node, isOwner) {
     if (delegatedInternally && node.completion_pending) {
       completamentoConfermaWrapper.classList.remove("hidden");
     }
+    // mirror di cancel_delegation in app.py: solo una delega accettata, non chiusa e senza
+    // un completamento in attesa (lì si decide con Conferma/Rifiuta). Prima dell'accettazione
+    // non serve: il committente elimina semplicemente il task
+    if (
+      delegatedInternally
+      && node.committente_user_id === state.currentUser?.id
+      && node.delegation_status === "accettata"
+      && !node.completion_pending
+      && node.label !== "CHIUSO"
+    ) {
+      cancelDelegationBtn.textContent = node.ticket_owner_id != null ? "Annulla banana" : "Annulla delega";
+      annullaDelegaWrapper.classList.remove("hidden");
+    }
     return;
   }
 
@@ -310,8 +342,7 @@ function applyAssegnazioneSection(node, isOwner) {
     const pending = node.delegation_status !== "accettata";
     fieldAssegnazioneExecutorActions.classList.remove("hidden");
     acceptDelegationBtn.classList.toggle("hidden", !pending);
-    // ha senso solo su una delega pendente "normale" (non su un ticket, già staccato dal suo
-    // committente: trasformarlo di nuovo non farebbe nulla di utile)
+    // ha senso solo su una delega pendente "normale" (una banana lo è già)
     acceptAsTicketBtn.classList.toggle("hidden", !pending || node.ticket_owner_id != null);
     declineDelegationBtn.textContent = pending ? "Rifiuta" : "Interrompi delega";
   } else {
@@ -361,10 +392,10 @@ acceptDelegationBtn.addEventListener("click", async () => {
 
 acceptAsTicketBtn.addEventListener("click", async () => {
   if (editingId === null) return;
-  // irreversibile (nessun "ripensamento" previsto, deciso insieme all'utente): un solo
-  // popup di conferma prima di staccarla per sempre dall'albero del committente
+  // irreversibile (nessun "ripensamento" previsto): un solo popup di conferma
   const ok = await showConfirmDialog(
-    "Il task verrà staccato dall'albero del committente e trasformato in banana in modo permanente, e la delega verrà accettata. Confermi?"
+    "La delega verrà accettata come banana: per il committente resta dov'è nel suo albero, "
+    + "tu potrai sistemarla dove vuoi nel tuo trascinandola. Confermi?"
   );
   if (!ok) return;
   try {
@@ -380,6 +411,22 @@ declineDelegationBtn.addEventListener("click", async () => {
   if (editingId === null) return;
   try {
     await declineDelegation(editingId);
+    closeModal();
+    afterSaveCallback();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+cancelDelegationBtn.addEventListener("click", async () => {
+  if (editingId === null) return;
+  const ok = await showConfirmDialog(
+    "L'esecutore verrà avvisato che il lavoro non è più necessario. Il task sparirà dal tuo "
+    + "albero e resterà a lui come attività personale. Confermi?"
+  );
+  if (!ok) return;
+  try {
+    await cancelDelegation(editingId);
     closeModal();
     afterSaveCallback();
   } catch (err) {
@@ -602,9 +649,11 @@ export function openCreateModal(parentId) {
 // canale di delega "ticket": una foglia senza casa nell'albero del committente (parent_id
 // sempre null), creata e delegata in un solo passaggio — vedi applyAssegnazioneTicketCreateMode
 // e il ramo mode === "create-ticket" in submitForm
-export function openCreateTicketModal() {
+// parentId: "Lancia una banana qui" dal menu di un nodo — banana agganciata, resta visibile
+// sotto quel nodo anche dopo che l'esecutore l'ha sistemata nel proprio albero
+export function openCreateTicketModal(parentId = null) {
   mode = "create-ticket";
-  creatingParentId = null;
+  creatingParentId = parentId;
   editingId = null;
   editingIsLeaf = true;
   selectedDependencyIds = new Set();
@@ -791,6 +840,20 @@ export async function openEditModal(node) {
     }
   }
 
+  // avviso di annullamento per l'esecutore: si spegne all'apertura come le altre notifiche,
+  // ma il testo resta visibile in questa apertura (copiato prima del reload)
+  let cancelNoticeUsername = null;
+  if (isOwner && fresh.cancel_notice_username) {
+    cancelNoticeUsername = fresh.cancel_notice_username;
+    try {
+      await ackCancelNotice(fresh.id);
+      await reload();
+      fresh = state.tasks.find((t) => t.id === fresh.id) || fresh;
+    } catch (err) {
+      // silenzioso: non deve impedire l'apertura del modale
+    }
+  }
+
   // stesso principio per l'escalation (badge 📅 + riga gialla): si spegne alla semplice
   // apertura della configurazione, come le altre notifiche temporanee, non serve più salvare
   if (isOwner && fresh.escalation) {
@@ -814,7 +877,9 @@ export async function openEditModal(node) {
   fieldFocusWrapper.classList.remove("hidden");
 
   applyNodeTypeFields(fresh);
-  applyAssegnazioneSection(fresh, isOwner);
+  applyAssegnazioneSection(
+    cancelNoticeUsername ? { ...fresh, cancel_notice_username: cancelNoticeUsername } : fresh, isOwner
+  );
 
   const isCompletionLocked = isOwner
     && fresh.executor_user_id != null
@@ -896,7 +961,7 @@ async function submitForm() {
       return;
     }
     try {
-      payload.parent_id = null;
+      payload.parent_id = creatingParentId;
       payload.is_ticket = true;
       const created = await createTask(payload);
       await delegateTask(created.id, { executor_username: executorUsername, external_name: null });

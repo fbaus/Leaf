@@ -157,6 +157,14 @@ export function acceptDelegationAsTicket(id) {
   return postJson(`/tasks/${id}/accept-as-ticket`, "POST", {});
 }
 
+export function cancelDelegation(id) {
+  return postJson(`/tasks/${id}/cancel-delegation`, "POST", {});
+}
+
+export function ackCancelNotice(id) {
+  return postJson(`/tasks/${id}/ack-cancel-notice`, "POST", {});
+}
+
 export function declineDelegation(id) {
   return postJson(`/tasks/${id}/decline-delegation`, "POST", {});
 }

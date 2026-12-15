@@ -106,6 +106,9 @@
     <div id="modal-box">
       <h2 id="modal-title">Configura nodo</h2>
       <form id="node-form">
+      <div class="hidden" id="field-cancel-notice">
+        <p class="hint" id="field-cancel-notice-text"></p>
+      </div>
       <fieldset id="node-fieldset">
         <div class="form-field form-field--full">
           <label for="field-title">Titolo</label>
@@ -216,7 +219,7 @@
             <div id="field-assegnazione-executor-info" class="computed-status"></div>
             <div id="field-assegnazione-executor-actions" class="hidden">
               <button type="button" id="accept-delegation-btn">Accetta</button>
-              <button type="button" id="accept-as-ticket-btn">Trasforma in banana e accetta</button>
+              <button type="button" id="accept-as-ticket-btn">Accetta come banana</button>
               <button type="button" id="decline-delegation-btn">Rifiuta</button>
             </div>
           </div>
@@ -243,6 +246,12 @@
           <div class="completamento-conferma-actions">
             <button type="button" id="confirm-completion-btn">Conferma completamento</button>
             <button type="button" id="reject-completion-btn">Rifiuta completamento</button>
+          </div>
+        </div>
+        <div class="hidden" id="field-annulla-delega">
+          <p class="hint">Il lavoro non serve più? Annullando, l'esecutore viene avvisato e il task resta a lui come attività personale.</p>
+          <div class="completamento-conferma-actions">
+            <button type="button" id="cancel-delegation-btn">Annulla delega</button>
           </div>
         </div>
         <div class="modal-actions">

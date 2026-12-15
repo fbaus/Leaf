@@ -1,6 +1,7 @@
 import { state, reload, rerender } from "./state.js";
 import {
   isTicketOfMine,
+  byId,
   STATUS_META,
   makeBadge,
   escapeHtml,
@@ -12,6 +13,7 @@ import { openEditModal } from "./modal.js";
 import { renderNotesSidePanel } from "./render_notes.js";
 import { showContextMenu } from "./context_menu.js";
 import { showConfirmDialog } from "./confirm_dialog.js";
+import { jumpToTree } from "./navigate.js";
 
 // stesso doppio-conferma di render_tree.js (nessuna eliminazione, di ticket o altro, con un
 // solo click)
@@ -45,7 +47,7 @@ function renderTable(mainPanel, tickets) {
 
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
-  ["Titolo", "Stato", "Esecutore", "Data esecuzione", "Deadline", "Tempo stimato", "Codice progetto"].forEach((label) => {
+  ["Titolo", "Stato", "Esecutore", "Collegata a", "Data esecuzione", "Deadline", "Tempo stimato", "Codice progetto"].forEach((label) => {
     const th = document.createElement("th");
     th.textContent = label;
     headRow.appendChild(th);
@@ -53,6 +55,7 @@ function renderTable(mainPanel, tickets) {
   thead.appendChild(headRow);
   table.appendChild(thead);
 
+  const tasksById = byId(state.tasks);
   const tbody = document.createElement("tbody");
   tickets.forEach((node) => {
     const isOwner = node.owner_id === state.currentUser?.id;
@@ -64,7 +67,9 @@ function renderTable(mainPanel, tickets) {
       // stessa regola di delete_task in app.py: eliminabile dal committente solo finché non è
       // (più) delegato E non è mai stato chiuso (un ticket completato resta nel log); un
       // superuser può sempre eliminare
+      // ...oppure ancora in attesa di accettazione: il committente la ritira eliminandola
       const canDelete = state.currentUser?.is_superuser
+        || (node.executor_user_id != null && node.delegation_status === "in_attesa")
         || (isOwner && node.executor_user_id == null && node.label !== "CHIUSO");
       if (canDelete) {
         items.push({
@@ -119,6 +124,21 @@ function renderTable(mainPanel, tickets) {
     const tdExecutor = document.createElement("td");
     tdExecutor.textContent = delegationCellText(node, state.currentUser?.id) || "—";
     tr.appendChild(tdExecutor);
+
+    // banana agganciata: il nodo del mio albero da cui l'ho lanciata, clic per saltarci
+    const tdLinked = document.createElement("td");
+    const linkedParent = node.parent_id != null ? tasksById[node.parent_id] : null;
+    if (linkedParent) {
+      const link = document.createElement("span");
+      link.className = "ticket-linked-parent";
+      link.textContent = linkedParent.title;
+      link.title = "Vai al nodo nell'Albero";
+      link.onclick = () => jumpToTree(node.id);
+      tdLinked.appendChild(link);
+    } else {
+      tdLinked.textContent = "—";
+    }
+    tr.appendChild(tdLinked);
 
     const tdExecutionDate = document.createElement("td");
     tdExecutionDate.textContent = node.execution_date || "—";

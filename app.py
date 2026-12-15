@@ -220,6 +220,10 @@ def require_movable_task(task_id):
             parent_owner_id = parent["owner_id"] if parent else None
         if parent_owner_id != task["committente_user_id"]:
             return task if task["executor_user_id"] == current_user_id() else None
+        # banana agganciata: il committente sposta la sua posizione (parent_id), l'esecutore
+        # la propria (executor_parent_id, vedi move_task) — ognuno nel proprio albero
+        if task["ticket_owner_id"] is not None and task["executor_user_id"] == current_user_id():
+            return task
         return task if task["committente_user_id"] == current_user_id() else None
     return task if task["owner_id"] == current_user_id() else None
 
@@ -891,20 +895,47 @@ def get_dependency_ids(task_id):
 
 
 def get_ancestor_ids(task_id):
+    """Antenati lungo ENTRAMBE le catene di una banana agganciata (parent_id nell'albero
+    del committente, executor_parent_id in quello dell'esecutore): chi deve restare
+    "punto di vista" (es. /ancestors) filtra poi sui soli nodi che vede."""
     rows = query_db(
         """
-        WITH RECURSIVE ancestors(id, parent_id) AS (
-            SELECT id, parent_id FROM tasks WHERE id = ?
-            UNION ALL
-            SELECT t.id, t.parent_id
+        WITH RECURSIVE ancestors(id, parent_id, executor_parent_id) AS (
+            SELECT id, parent_id, executor_parent_id FROM tasks WHERE id = ?
+            UNION
+            SELECT t.id, t.parent_id, t.executor_parent_id
             FROM tasks t
-            JOIN ancestors a ON t.id = a.parent_id
+            JOIN ancestors a ON t.id = a.parent_id OR t.id = a.executor_parent_id
         )
         SELECT id FROM ancestors WHERE id != ?
         """,
         [task_id, task_id],
     )
     return [r["id"] for r in rows]
+
+
+def get_subtree_rows(task_id):
+    """Il nodo e tutti i suoi discendenti lungo ENTRAMBI i collegamenti (parent_id ed
+    executor_parent_id di una banana sistemata dall'esecutore sotto un suo nodo)."""
+    return query_db(
+        """
+        WITH RECURSIVE subtree(id) AS (
+            SELECT id FROM tasks WHERE id = ?
+            UNION
+            SELECT t.id FROM tasks t JOIN subtree s ON t.parent_id = s.id OR t.executor_parent_id = s.id
+        )
+        SELECT t.* FROM tasks t JOIN subtree s ON t.id = s.id
+        """,
+        [task_id],
+    )
+
+
+def is_open_delegation(task):
+    """Una delega interna ancora "viva": c'è un esecutore e non è chiusa-e-confermata (un
+    completamento in attesa di conferma è ancora una decisione aperta)."""
+    if task["executor_user_id"] is None:
+        return False
+    return not (task["label"] == "CHIUSO" and not task["completion_pending"])
 
 
 def cleanup_resolved_dependencies(task_id):
@@ -916,16 +947,16 @@ def cleanup_resolved_dependencies(task_id):
 
     tasks = query_db(
         """
-        SELECT t.id, t.parent_id, t.status,
-               (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id) AS children_count
+        SELECT t.id, t.parent_id, t.executor_parent_id, t.status,
+               (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id OR c.executor_parent_id = t.id) AS children_count
         FROM tasks t
         """
     )
     tasks_by_id = {t["id"]: t for t in tasks}
     children_by_parent = {}
     for t in tasks:
-        if t["parent_id"] is not None:
-            children_by_parent.setdefault(t["parent_id"], []).append(t)
+        for pid in rollup_parents(t):
+            children_by_parent.setdefault(pid, []).append(t)
 
     cache = {}
     resolved_ids = [
@@ -945,13 +976,59 @@ def get_task(task_id):
     return query_one(
         f"""
         SELECT t.*,
-               (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id) AS children_count,
+               (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id OR c.executor_parent_id = t.id) AS children_count,
                {EXPIRED_SQL}
         FROM tasks t
         WHERE t.id = ?
         """,
         [task_id],
     )
+
+
+def rollup_parents(task):
+    """I genitori "veri" di un nodo, uno per albero: parent_id (per una banana agganciata,
+    la sua posizione nell'albero del committente) ed executor_parent_id (la posizione che
+    l'esecutore le ha dato nel proprio). Entrambi vanno aggiornati quando cambia qualcosa
+    che risale verso l'alto (rollup date, ricalcolo dopo la rimozione di un figlio)."""
+    return [pid for pid in (task["parent_id"], task["executor_parent_id"]) if pid is not None]
+
+
+def effective_parent_id(task, viewer_id):
+    """Il genitore di `task` dal punto di vista di `viewer_id`: per l'esecutore di una banana
+    agganciata che l'ha sistemata nel proprio albero è executor_parent_id, per chiunque
+    altro (committente compreso) parent_id, come sempre."""
+    if task["executor_parent_id"] is not None and task["executor_user_id"] == viewer_id:
+        return task["executor_parent_id"]
+    return task["parent_id"]
+
+
+def is_anchored_delegation(task):
+    """Delega interna ancorata nell'albero del committente: il suo parent_id è un nodo del
+    committente. Vale per le deleghe normali e per le banane agganciate (non per le banane
+    solitarie, il cui parent_id è già nell'albero dell'esecutore o NULL)."""
+    if task["committente_user_id"] is None or task["parent_id"] is None:
+        return False
+    parent = query_one("SELECT owner_id FROM tasks WHERE id = ?", [task["parent_id"]])
+    return parent is not None and parent["owner_id"] == task["committente_user_id"]
+
+
+def after_child_removed(parent_id):
+    """Un nodo ha appena perso un figlio (eliminato, spostato altrove, annullato): se è
+    rimasto senza figli torna a essere una foglia — il suo status va ricalcolato, cosa che
+    richiede prima di tutto riavere un label (un ramo non ne ha, azzerato quando aveva
+    guadagnato il primo figlio) e mai un branch_closed_status "pendente" — poi il rollup
+    delle date (se è tornato foglia la funzione non fa nulla: le sue date restano quelle
+    dell'ultimo rollup, un punto di partenza ragionevole)."""
+    if parent_id is None:
+        return
+    parent = get_task(parent_id)
+    if parent is None:
+        return
+    if parent["children_count"] == 0 and parent["label"] is None:
+        execute_db(
+            "UPDATE tasks SET label = 'APERTO', branch_closed_status = NULL WHERE id = ?", (parent_id,)
+        )
+    recompute_rollup_dates(parent_id)
 
 
 def recompute_rollup_dates(node_id):
@@ -965,7 +1042,10 @@ def recompute_rollup_dates(node_id):
     if node is None or node["children_count"] == 0:
         return
 
-    children = query_db("SELECT execution_date, deadline FROM tasks WHERE parent_id = ?", [node_id])
+    children = query_db(
+        "SELECT execution_date, deadline FROM tasks WHERE parent_id = ? OR executor_parent_id = ?",
+        [node_id, node_id],
+    )
     exec_dates = [c["execution_date"] for c in children if c["execution_date"]]
     deadlines = [c["deadline"] for c in children if c["deadline"]]
     new_execution_date = min(exec_dates) if exec_dates else None
@@ -993,8 +1073,8 @@ def recompute_rollup_dates(node_id):
 
     set_clause = ", ".join(f"{key} = ?" for key in fields)
     execute_db(f"UPDATE tasks SET {set_clause} WHERE id = ?", (*fields.values(), node_id))
-    if node["parent_id"] is not None:
-        recompute_rollup_dates(node["parent_id"])
+    for pid in rollup_parents(node):
+        recompute_rollup_dates(pid)
 
 
 def recompute_subtree_rollup(node_id):
@@ -1009,7 +1089,7 @@ def recompute_subtree_rollup(node_id):
     node = get_task(node_id)
     if node is None or node["children_count"] == 0:
         return
-    for child in query_db("SELECT id FROM tasks WHERE parent_id = ?", [node_id]):
+    for child in query_db("SELECT id FROM tasks WHERE parent_id = ? OR executor_parent_id = ?", [node_id, node_id]):
         recompute_subtree_rollup(child["id"])
     recompute_rollup_dates(node_id)
 
@@ -1029,15 +1109,16 @@ def recompute_rollup(task_id):
 # una semplice lettura, quindi va sempre ricalcolata qui, non letta as-is dal db
 def _owned_tasks_status_context():
     tasks = query_db(
-        "SELECT t.*, (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id) AS children_count "
+        "SELECT t.*, (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id OR c.executor_parent_id = t.id) AS children_count "
         "FROM tasks t WHERE t.owner_id = ? OR t.committente_user_id = ?",
         [current_user_id(), current_user_id()],
     )
     tasks_by_id = {t["id"]: t for t in tasks}
     children_by_parent = {}
     for t in tasks:
-        if t["parent_id"] is not None:
-            children_by_parent.setdefault(t["parent_id"], []).append(t)
+        pid = effective_parent_id(t, current_user_id())
+        if pid is not None:
+            children_by_parent.setdefault(pid, []).append(t)
 
     deps_by_task = {}
     for r in query_db("SELECT task_id, depends_on_id FROM task_dependencies"):
@@ -1123,7 +1204,7 @@ def get_tasks():
         tasks = query_db(
             f"""
             SELECT t.*,
-                   (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id) AS children_count,
+                   (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id OR c.executor_parent_id = t.id) AS children_count,
                    {EXPIRED_SQL},
                    {DEADLINE_APPROACHING_SQL}
             FROM tasks t
@@ -1134,7 +1215,7 @@ def get_tasks():
         tasks = query_db(
             f"""
             SELECT t.*,
-                   (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id) AS children_count,
+                   (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id OR c.executor_parent_id = t.id) AS children_count,
                    {EXPIRED_SQL},
                    {DEADLINE_APPROACHING_SQL}
             FROM tasks t
@@ -1149,6 +1230,30 @@ def get_tasks():
         t["owner_username"] = users_by_id.get(t["owner_id"])
         t["committente_username"] = users_by_id.get(t["committente_user_id"])
         t["executor_username"] = users_by_id.get(t["executor_user_id"])
+        t["cancel_notice_username"] = users_by_id.get(t["cancel_notice_from"])
+
+    # banana agganciata: due posizioni, una per albero (vedi effective_parent_id). Ogni
+    # viewer riceve in parent_id quella del PROPRIO albero, così tutto il resto (qui sotto e
+    # nel frontend) costruisce l'albero come sempre; executor_parent_id (un nodo
+    # dell'esecutore) non viene mai mostrato al committente. La vista di supervisione del
+    # superuser (?all=1) resta sulla struttura reale (parent_id = albero del committente).
+    # can_place: l'esecutore può trascinare il nodo nel proprio albero (banane solitarie, e
+    # banane agganciate già accettate) — mirror di require_movable_task/move_task
+    me = current_user_id()
+    for t in tasks:
+        t["can_place"] = False
+        if t["executor_user_id"] == me and t["ticket_owner_id"] is not None:
+            anchored = is_anchored_delegation(t)
+            t["can_place"] = not anchored or t["delegation_status"] == DELEGATION_ACCETTATA
+            t["anchored_banana"] = anchored
+        else:
+            t["anchored_banana"] = t["ticket_owner_id"] is not None and is_anchored_delegation(t)
+        if see_all:
+            continue
+        if t["executor_user_id"] == me and t["executor_parent_id"] is not None:
+            t["parent_id"] = t["executor_parent_id"]
+        elif t["executor_user_id"] != me:
+            t["executor_parent_id"] = None
 
     # codice progetto "effettivo" di un ticket, calcolato ignorando i confini di visibilità
     # (vedi resolve_root_project_code_unscoped): serve solo a chi ha creato il ticket
@@ -1175,8 +1280,11 @@ def get_tasks():
     tasks_by_id = {t["id"]: t for t in tasks}
     children_by_parent = {}
     for t in tasks:
-        if t["parent_id"] is not None:
-            children_by_parent.setdefault(t["parent_id"], []).append(t)
+        # parent_id è già quello del punto di vista del viewer (vedi sopra); solo nella vista
+        # di supervisione una banana agganciata è figlia di entrambi i suoi genitori
+        for pid in (rollup_parents(t) if see_all else [t["parent_id"]]):
+            if pid is not None:
+                children_by_parent.setdefault(pid, []).append(t)
     resolution_cache = {}
     today = date.today().isoformat()
 
@@ -1295,7 +1403,9 @@ def get_tasks():
     for t in tasks:
         t["notice_descendant"] = False
     for t in tasks:
-        if t["committente_user_id"] != current_user_id() or not t["delegation_notice"]:
+        has_committente_notice = t["committente_user_id"] == current_user_id() and t["delegation_notice"]
+        has_cancel_notice = t["owner_id"] == current_user_id() and t["cancel_notice_from"] is not None
+        if not has_committente_notice and not has_cancel_notice:
             continue
         pid = t["parent_id"]
         while pid is not None:
@@ -1387,12 +1497,11 @@ def create_task():
         if existing_owner is not None:
             return {"error": f"Codice progetto già utilizzato da {existing_owner}."}, 409
 
-    # canale "ticket" (vedi ticket_owner_id in init_db.py): una foglia creata senza casa
-    # nell'albero del creatore, per essere delegata subito a un collega esterno ai suoi
-    # progetti — sempre e solo una radice, mai sotto-attività di qualcosa
+    # canale "ticket" (vedi ticket_owner_id in init_db.py), da delegare subito a un collega:
+    # senza parent_id è una banana "solitaria" (nessuna casa nell'albero del creatore), con
+    # parent_id è una banana "agganciata" a un nodo del creatore ("Lancia una banana qui"),
+    # che lì resta visibile anche dopo che l'esecutore l'ha sistemata nel proprio albero
     is_ticket = bool(data.get("is_ticket"))
-    if is_ticket and parent_id is not None:
-        return {"error": "Una banana non può avere un nodo padre"}, 400
     ticket_owner_id = current_user_id() if is_ticket else None
 
     new_id = execute_db(
@@ -1594,9 +1703,9 @@ def update_task(task_id):
 
     # se le date di una foglia sono appena cambiate, il rollup automatico del padre (e dei
     # suoi antenati) va ricalcolato di conseguenza
-    if task["children_count"] == 0 and task["parent_id"] is not None:
-        if new_ex != task["execution_date"] or new_dl != task["deadline"]:
-            recompute_rollup_dates(task["parent_id"])
+    if task["children_count"] == 0 and (new_ex != task["execution_date"] or new_dl != task["deadline"]):
+        for pid in rollup_parents(task):
+            recompute_rollup_dates(pid)
 
     # una dipendenza appena risolta (o un ramo diventato risolto grazie a questa modifica)
     # deve sparire da sola dalle dipendenze di chi la usa
@@ -1638,6 +1747,17 @@ def move_task(task_id):
     data = request.get_json() or {}
     new_parent_id = data.get("parent_id")
 
+    # l'esecutore di una banana agganciata la sistema nel PROPRIO albero: cambia solo
+    # executor_parent_id, la posizione nell'albero del committente (parent_id) resta dov'è
+    executor_placement = (
+        task["executor_user_id"] == current_user_id()
+        and task["ticket_owner_id"] is not None
+        and is_anchored_delegation(task)
+    )
+    if executor_placement and task["delegation_status"] != DELEGATION_ACCETTATA:
+        return {"error": "Accetta la banana prima di sistemarla nel tuo albero"}, 409
+    parent_column = "executor_parent_id" if executor_placement else "parent_id"
+
     new_parent = None
     if new_parent_id is not None:
         # un superuser può scegliere come nuovo genitore anche un nodo che non possiede
@@ -1650,28 +1770,20 @@ def move_task(task_id):
             return {"error": "Non è possibile spostare un nodo sotto questa foglia (chiusa)"}, 409
 
         # il nuovo padre non può essere il nodo stesso né un suo discendente (ciclo)
-        subtree_ids = {r["id"] for r in query_db(
-            """
-            WITH RECURSIVE subtree(id) AS (
-                SELECT id FROM tasks WHERE id = ?
-                UNION ALL
-                SELECT t.id FROM tasks t JOIN subtree s ON t.parent_id = s.id
-            )
-            SELECT id FROM subtree
-            """,
-            [task_id],
-        )}
+        subtree_ids = {r["id"] for r in get_subtree_rows(task_id)}
         if new_parent_id in subtree_ids:
             return {"error": "Non puoi spostare un nodo dentro se stesso o un suo discendente"}, 409
 
-    if task["parent_id"] == new_parent_id:
+    if task[parent_column] == new_parent_id:
         return {"status": "ok"}
 
-    old_parent_id = task["parent_id"]
+    old_parent_id = task[parent_column]
     # un nodo radice con codice progetto che smette di essere radice (guadagna un padre)
     # perde il codice nello stesso momento — simmetrico al "lo perde se spostato fuori da
     # un progetto codificato": il codice ha senso solo su un nodo che resta radice
-    if task["project_code"] is not None and new_parent_id is not None:
+    if executor_placement:
+        statements = [("UPDATE tasks SET executor_parent_id = ? WHERE id = ?", (new_parent_id, task_id))]
+    elif task["project_code"] is not None and new_parent_id is not None:
         statements = [("UPDATE tasks SET parent_id = ?, project_code = NULL WHERE id = ?", (new_parent_id, task_id))]
     else:
         statements = [("UPDATE tasks SET parent_id = ? WHERE id = ?", (new_parent_id, task_id))]
@@ -1691,9 +1803,9 @@ def move_task(task_id):
     execute_transaction(statements)
 
     # sia il vecchio sia il nuovo padre perdono/guadagnano un figlio: il rollup delle
-    # date va ricalcolato per entrambi (ognuno propaga poi verso i propri antenati)
-    if old_parent_id is not None:
-        recompute_rollup_dates(old_parent_id)
+    # date va ricalcolato per entrambi (ognuno propaga poi verso i propri antenati); il
+    # vecchio, se è rimasto senza figli, torna anche foglia (vedi after_child_removed)
+    after_child_removed(old_parent_id)
     if new_parent_id is not None:
         recompute_rollup_dates(new_parent_id)
 
@@ -1705,10 +1817,18 @@ def delete_task(task_id):
     task = get_task(task_id)
     if task is not None:
         is_superuser = current_user_is_superuser()
+        # una delega non ancora accettata il committente può semplicemente ritirarla
+        # eliminando il task: sparisce, senza notifiche a nessuno
+        def is_own_pending_delegation(t):
+            return t["committente_user_id"] == current_user_id() and t["delegation_status"] == DELEGATION_IN_ATTESA
+
         if task["executor_user_id"] is not None:
-            # un task delegato (in attesa o già accettato) non è mai eliminabile dal suo
-            # esecutore, che pure ne è owner: solo un superuser può farlo
-            if not is_superuser:
+            # un task delegato già accettato non è mai eliminabile: né dal suo esecutore, che
+            # pure ne è owner, né dal committente (che deve prima annullare la delega) — solo
+            # un superuser può farlo
+            if not is_superuser and not is_own_pending_delegation(task):
+                if task["committente_user_id"] == current_user_id():
+                    return {"error": "Annulla prima la delega: l'esecutore verrà avvisato"}, 409
                 return {"error": "Solo un utente superuser può eliminare un task delegato"}, 403
         elif task["owner_id"] != current_user_id():
             # un superuser può eliminare qualunque nodo di qualunque utente, non solo i
@@ -1722,29 +1842,36 @@ def delete_task(task_id):
             # tornato APERTO in attesa di essere modificato e reinviato
             if not is_superuser:
                 return {"error": "Una banana chiusa non può essere eliminata"}, 403
-    parent_id = task["parent_id"] if task is not None else None
 
-    # ON DELETE CASCADE elimina automaticamente sotto-albero, note e dipendenze collegate
+        # un ramo che contiene deleghe ancora aperte non si cancella: sarebbe come annullare
+        # un'attività chiesta a un collega senza avvisarlo. Vale per il committente (deleghe
+        # dentro un suo ramo) e per l'esecutore (banane ricevute sistemate sotto un suo
+        # ramo). Fanno eccezione le deleghe ancora in attesa del committente stesso, che
+        # spariscono col ramo; quelle chiuse e confermate se ne vanno col ramo del
+        # committente, mentre da un ramo dell'esecutore tornano radice per lui (ON DELETE
+        # SET NULL su executor_parent_id)
+        if not is_superuser:
+            blocking = [
+                d for d in get_subtree_rows(task_id)
+                if d["id"] != task_id and is_open_delegation(d) and not is_own_pending_delegation(d)
+            ]
+            if blocking:
+                titles = ", ".join(f"«{d['title']}»" for d in blocking[:5])
+                more = f" e altre {len(blocking) - 5}" if len(blocking) > 5 else ""
+                return {
+                    "error": f"Il ramo contiene deleghe ancora aperte ({titles}{more}): annullale o chiudile prima di eliminarlo"
+                }, 409
+    parents = rollup_parents(task) if task is not None else []
+
+    # una banana agganciata ancora in attesa non è figlia (via parent_id) di nessun nodo
+    # dell'esecutore, quindi il CASCADE la prende solo dal ramo del committente, come
+    # serve. ON DELETE CASCADE elimina automaticamente sotto-albero, note e dipendenze
     execute_db("DELETE FROM tasks WHERE id = ?", (task_id,))
 
-    if parent_id is not None:
-        parent = get_task(parent_id)
-        # un ramo che ha appena perso il suo ultimo figlio torna a essere una foglia: il
-        # suo status va ricalcolato, cosa che richiede prima di tutto riavere un label
-        # (un ramo non ne ha, essendo stato azzerato quando aveva guadagnato il suo primo
-        # figlio) — le altre proprietà (execution_date/deadline se presenti) restano e
-        # partecipano subito al ricalcolo automatico dello status in GET /tasks
-        if parent is not None and parent["children_count"] == 0 and parent["label"] is None:
-            # una foglia non può avere un branch_closed_status "pendente": va azzerato qui,
-            # non solo quando qualcuno lo spegne esplicitamente riaprendo il ramo
-            execute_db(
-                "UPDATE tasks SET label = 'APERTO', branch_closed_status = NULL WHERE id = ?", (parent_id,)
-            )
-
-        # il figlio eliminato non contribuisce più al rollup delle date del padre (se il
-        # padre è tornato foglia, la funzione non fa nulla: le sue date restano quelle
-        # dell'ultimo rollup, un punto di partenza ragionevole per una foglia appena tornata)
-        recompute_rollup_dates(parent_id)
+    # un genitore (uno per albero, per una banana agganciata) che ha appena perso il suo
+    # ultimo figlio torna foglia, e il rollup delle date va ricalcolato senza di lui
+    for pid in parents:
+        after_child_removed(pid)
 
     return {"status": "ok"}
 
@@ -1753,7 +1880,19 @@ def delete_task(task_id):
 def get_ancestors(task_id):
     if require_visible_task(task_id) is None:
         return {"error": "Task non trovato"}, 404
-    return jsonify(get_ancestor_ids(task_id))
+    # get_ancestor_ids segue entrambe le catene di una banana agganciata: qui restano solo
+    # gli antenati che il viewer vede davvero (i suoi nodi)
+    ancestor_ids = get_ancestor_ids(task_id)
+    if not ancestor_ids:
+        return jsonify([])
+    placeholders = ",".join("?" * len(ancestor_ids))
+    visible = {
+        r["id"] for r in query_db(
+            f"SELECT id FROM tasks WHERE id IN ({placeholders}) AND (owner_id = ? OR committente_user_id = ?)",
+            [*ancestor_ids, current_user_id(), current_user_id()],
+        )
+    }
+    return jsonify([a for a in ancestor_ids if a in visible])
 
 
 # ---------------------------------------------------------------------------
@@ -1855,41 +1994,25 @@ def accept_delegation(task_id):
 
 @app.route("/tasks/<int:task_id>/accept-as-ticket", methods=["POST"])
 def accept_delegation_as_ticket(task_id):
-    """Variante di accept-delegation: invece di accettarla com'è, l'esecutore la trasforma
-    subito in un ticket (banana) — utile quando riconosce che si tratta di un pezzo di un
-    progetto già delegatogli, non di qualcosa di nuovo e indipendente. Irreversibile per
-    design (nessun "ripensamento" previsto): stacca il nodo dall'albero del committente e lo
-    marca permanentemente come ticket nello stesso momento in cui accetta la delega."""
+    """Variante di accept-delegation: l'esecutore accetta e la trasforma in una banana
+    agganciata. Per il committente non cambia nulla di strutturale (il task resta dov'è nel
+    suo albero, parent_id invariato, e compare anche nella sua vista Banane); l'esecutore
+    ottiene la libertà di sistemarla nel proprio albero (executor_parent_id, vedi
+    move_task) — utile quando riconosce che è un pezzo di un progetto già delegatogli, o
+    vuole raggruppare più deleghe dello stesso committente."""
     task = get_task(task_id)
     if task is None or task["executor_user_id"] != current_user_id() or task["delegation_status"] != DELEGATION_IN_ATTESA:
         return {"error": "Task non trovato"}, 404
-    if task["children_count"] > 0:
-        return {"error": "Solo una foglia senza figli può diventare un ticket"}, 409
+    if task["ticket_owner_id"] is not None:
+        return {"error": "È già una banana"}, 409
 
-    old_parent_id = task["parent_id"]
     execute_db(
         """
-        UPDATE tasks SET
-            parent_id = NULL, ticket_owner_id = ?,
-            delegation_status = ?, delegation_notice = ?
+        UPDATE tasks SET ticket_owner_id = ?, delegation_status = ?, delegation_notice = ?
         WHERE id = ?
         """,
         (task["committente_user_id"], DELEGATION_ACCETTATA, DELEGATION_NOTICE_ACCETTATA, task_id),
     )
-
-    if old_parent_id is not None:
-        # stesso ricalcolo di move_task quando un nodo lascia il suo genitore, più la
-        # ri-promozione a foglia già usata in delete_task: qui, a differenza di move_task, il
-        # vecchio genitore può restare senza figli (il nodo non va sotto un nuovo genitore ma
-        # diventa radice), quindi va gestito esplicitamente o resterebbe un ramo "fantasma"
-        # senza status né label
-        parent = get_task(old_parent_id)
-        if parent is not None and parent["children_count"] == 0 and parent["label"] is None:
-            execute_db(
-                "UPDATE tasks SET label = 'APERTO', branch_closed_status = NULL WHERE id = ?", (old_parent_id,)
-            )
-        recompute_rollup_dates(old_parent_id)
-
     return {"status": "ok"}
 
 
@@ -1911,11 +2034,59 @@ def decline_delegation(task_id):
         """
         UPDATE tasks SET
             owner_id = ?, committente_user_id = NULL, executor_user_id = NULL,
-            delegation_status = NULL, delegation_notice = NULL
+            delegation_status = NULL, delegation_notice = NULL, executor_parent_id = NULL
         WHERE id = ?
         """,
         (task["committente_user_id"], task_id),
     )
+    # una banana agganciata che l'esecutore aveva sistemato nel proprio albero ne esce
+    after_child_removed(task["executor_parent_id"])
+    return {"status": "ok"}
+
+
+@app.route("/tasks/<int:task_id>/cancel-delegation", methods=["POST"])
+def cancel_delegation(task_id):
+    """Il committente annulla una delega già accettata (banana o delega normale): il lavoro
+    non serve più. L'esecutore non perde nulla: il task diventa un'attività sua personale,
+    nello stesso stato e nella stessa posizione del suo albero (per una banana agganciata
+    quella che le aveva dato lui, altrimenti una radice), e riceve un avviso
+    (cancel_notice_from). Per il committente sparisce dall'albero e dalla vista Banane.
+    Prima dell'accettazione non serve: il committente elimina semplicemente il task."""
+    task = get_task(task_id)
+    if task is None or task["committente_user_id"] != current_user_id():
+        return {"error": "Task non trovato"}, 404
+    if task["delegation_status"] != DELEGATION_ACCETTATA:
+        return {"error": "La delega non è ancora stata accettata: puoi semplicemente eliminare il task"}, 409
+    if task["completion_pending"]:
+        return {"error": "Il completamento aspetta la tua conferma: confermalo o rifiutalo"}, 409
+    if task["label"] == "CHIUSO":
+        return {"error": "La delega è già chiusa"}, 409
+
+    anchored = is_anchored_delegation(task)
+    new_parent_id = task["executor_parent_id"] if anchored else task["parent_id"]
+    execute_db(
+        """
+        UPDATE tasks SET
+            parent_id = ?, executor_parent_id = NULL,
+            committente_user_id = NULL, executor_user_id = NULL,
+            delegation_status = NULL, delegation_notice = NULL, completion_pending = 0,
+            ticket_owner_id = NULL, cancel_notice_from = ?
+        WHERE id = ?
+        """,
+        (new_parent_id, current_user_id(), task_id),
+    )
+    if anchored:
+        # il ramo del committente perde il figlio: torna foglia se vuoto, rollup ricalcolato
+        after_child_removed(task["parent_id"])
+    return {"status": "ok"}
+
+
+@app.route("/tasks/<int:task_id>/ack-cancel-notice", methods=["POST"])
+def ack_cancel_notice(task_id):
+    task = require_owned_task(task_id)
+    if task is None:
+        return {"error": "Task non trovato"}, 404
+    execute_db("UPDATE tasks SET cancel_notice_from = NULL WHERE id = ?", (task_id,))
     return {"status": "ok"}
 
 
@@ -1974,6 +2145,7 @@ def ack_escalation(task_id):
 def reset_all_notifications():
     user_id = current_user_id()
     execute_db("UPDATE tasks SET escalation_seen = 1 WHERE owner_id = ?", (user_id,))
+    execute_db("UPDATE tasks SET cancel_notice_from = NULL WHERE owner_id = ?", (user_id,))
     execute_db("UPDATE tasks SET delegation_notice = NULL WHERE committente_user_id = ?", (user_id,))
     return {"status": "ok"}
 
@@ -1996,7 +2168,7 @@ def resolve_root_project_code(task_id, tasks_by_id):
 @app.route("/workload", methods=["GET"])
 def get_workload():
     tasks = query_db(
-        "SELECT t.*, (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id) AS children_count FROM tasks t"
+        "SELECT t.*, (SELECT COUNT(*) FROM tasks c WHERE c.parent_id = t.id OR c.executor_parent_id = t.id) AS children_count FROM tasks t"
     )
     tasks_by_id = {t["id"]: t for t in tasks}
     children_by_parent = {}
@@ -2171,7 +2343,7 @@ def get_notes_subtree(task_id):
             SELECT id, owner_id FROM tasks WHERE id = ?
             UNION ALL
             SELECT t.id, t.owner_id FROM tasks t
-            JOIN subtree s ON t.parent_id = s.id
+            JOIN subtree s ON t.parent_id = s.id OR t.executor_parent_id = s.id
             -- si ferma ai confini di ownership: un nodo delegato può avere discendenti
             -- di un altro owner (creati dall'esecutore), mai visibili a chi ha chiesto
             -- il sottoalbero se non è lui stesso quell'owner

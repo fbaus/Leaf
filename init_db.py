@@ -54,6 +54,14 @@ CREATE TABLE tasks (
   -- così la vista Ticket e l'esclusione dall'Albero restano stabili in ogni stato — vedi
   -- isTicketOfMine in utils.js
   ticket_owner_id INTEGER REFERENCES users(id),
+  -- banana "agganciata" (lanciata da un nodo del committente, o delega normale accettata
+  -- come banana): parent_id resta la sua posizione nell'albero del COMMITTENTE, questa è la
+  -- posizione che l'esecutore le ha dato nel proprio albero (NULL = per lui è una radice).
+  -- Vedi effective_parent_id in app.py. Banane solitarie e deleghe normali: sempre NULL
+  executor_parent_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+  -- avviso per l'esecutore: il committente (questo utente) ha annullato la delega e il task
+  -- è diventato un'attività sua personale — azzerato quando l'esecutore lo legge
+  cancel_notice_from INTEGER REFERENCES users(id),
   delegation_status TEXT CHECK (delegation_status IS NULL OR delegation_status IN ('in_attesa','accettata')),
   delegation_notice TEXT CHECK (delegation_notice IS NULL OR delegation_notice IN ('posticipata','anticipata','accettata')),
   -- foglia delegata chiusa come COMPLETATO in attesa di conferma del committente (fase di
@@ -92,6 +100,7 @@ CREATE UNIQUE INDEX idx_tasks_project_code ON tasks(project_code) WHERE project_
 CREATE INDEX idx_tasks_committente_user_id ON tasks(committente_user_id) WHERE committente_user_id IS NOT NULL;
 CREATE INDEX idx_tasks_executor_user_id ON tasks(executor_user_id) WHERE executor_user_id IS NOT NULL;
 CREATE INDEX idx_tasks_ticket_owner_id ON tasks(ticket_owner_id) WHERE ticket_owner_id IS NOT NULL;
+CREATE INDEX idx_tasks_executor_parent_id ON tasks(executor_parent_id) WHERE executor_parent_id IS NOT NULL;
 
 CREATE TABLE task_dependencies (
   task_id       INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
