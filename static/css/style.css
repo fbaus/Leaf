@@ -1485,6 +1485,90 @@ td.leaf-title-cell:hover {
   max-width: 90vw;
 }
 
+/* ---------- aiuto ---------- */
+
+#help-btn {
+  border: 1px solid var(--color-border-light);
+  background: none;
+  color: inherit;
+  font-size: 12px;
+  font-weight: bold;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  line-height: 1;
+}
+
+#help-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1250;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#help-overlay.hidden {
+  display: none;
+}
+
+#help-box {
+  background: var(--color-bg-panel);
+  border-radius: 8px;
+  padding: 20px 24px;
+  width: 900px;
+  max-width: 94vw;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+#help-box h2 {
+  margin: 0 0 12px;
+}
+
+#help-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px;
+}
+
+#help-columns h3 {
+  font-size: 13px;
+  margin: 0 0 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+
+.help-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+}
+
+.help-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+
+.help-actions li {
+  display: block;
+}
+
+.help-sym {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  width: 22px;
+  flex-shrink: 0;
+}
+
 /* ---------- impostazioni ---------- */
 
 #settings-btn {

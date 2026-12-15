@@ -32,6 +32,7 @@
     </nav>
     <div id="user-info" class="hidden">
       <span id="current-username"></span>
+      <button id="help-btn" type="button" title="Aiuto: simboli e azioni">?</button>
       <button id="settings-btn" type="button" title="Impostazioni">⚙️</button>
       <button id="logout-btn" type="button">Esci</button>
     </div>
@@ -68,6 +69,49 @@
       </fieldset>
       <div class="modal-actions">
         <button type="button" id="settings-close">Chiudi</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="help-overlay" class="hidden">
+    <div id="help-box">
+      <h2>Aiuto</h2>
+      <div id="help-columns">
+        <section>
+          <h3>Stati delle foglie</h3>
+          <ul id="help-status-list" class="help-list"></ul>
+          <p class="hint">○ = foglia senza stato. ⊕ / ⊖ al posto dello stato = ramo (espandi/collassa tutto il ramo).</p>
+        </section>
+        <section>
+          <h3>Simboli accanto al titolo</h3>
+          <ul class="help-list">
+            <li><span class="help-sym">🎖️</span> Progetto con codice</li>
+            <li><span class="help-sym">⏰</span> Deadline superata (sul ramo: in una sotto-attività)</li>
+            <li><span class="help-sym">⚠️</span> Deadline entro 7 giorni (Foglie)</li>
+            <li><span class="help-sym">📅</span> Data di esecuzione raggiunta</li>
+            <li><span class="help-sym"><span class="missing-estimate-dot"></span></span> Manca il tempo stimato (progetto con codice)</li>
+            <li><span class="help-sym">🤝</span> Delega o completamento in attesa di decisione</li>
+            <li><span class="help-sym">🍌</span> Banana (lanciata o ricevuta)</li>
+            <li><span class="help-sym">🔔</span> Notifica da vedere: apri la Configurazione</li>
+            <li><span class="help-sym">🔗</span> Dipendenze aperte (Foglie: clic per evidenziarle)</li>
+          </ul>
+        </section>
+        <section>
+          <h3>Azioni</h3>
+          <ul class="help-list help-actions">
+            <li><b>Clic</b> sul titolo → note del nodo</li>
+            <li><b>Doppio clic</b> → Configurazione</li>
+            <li><b>Clic destro</b> → menu: focus, aggiungi foglia, note, Gantt, elimina</li>
+            <li><b>Trascina</b> una riga su un'altra → sposta il nodo</li>
+            <li><b>▶ / ▼</b> → espandi / collassa</li>
+            <li><b>Clic destro</b> sulla riga col tuo nome → azioni su tutti i progetti</li>
+            <li><b>Foglie</b>: clic sulle intestazioni per ordinare, 📅 Calendario per le date</li>
+            <li><b>Banane</b>: delega veloce a un collega</li>
+          </ul>
+        </section>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="help-close">Chiudi</button>
       </div>
     </div>
   </div>
