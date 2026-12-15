@@ -62,12 +62,27 @@ export function rerender() {
   renderCallback();
 }
 
-export async function reload() {
-  state.tasks = await fetchTasks(state.viewAllUsers && !!state.currentUser?.is_superuser);
+// numero progressivo delle richieste: una risposta arrivata dopo quella di una richiesta
+// partita più tardi è vecchia e va scartata. Serve dal refresh automatico al clic
+// (auto_refresh.js): il suo GET parte al clic, prima che l'azione del clic abbia salvato,
+// e senza questo controllo potrebbe arrivare per ultimo e ridisegnare dati di prima.
+let tasksRequestSeq = 0;
+let workloadRequestSeq = 0;
+
+// shouldApply (facoltativa): ricontrollata all'arrivo della risposta, se dà false i dati
+// vengono scartati senza ridisegnare (es. nel frattempo si è aperto un modale)
+export async function reload({ shouldApply } = {}) {
+  const seq = ++tasksRequestSeq;
+  const tasks = await fetchTasks(state.viewAllUsers && !!state.currentUser?.is_superuser);
+  if (seq !== tasksRequestSeq || (shouldApply && !shouldApply())) return;
+  state.tasks = tasks;
   rerender();
 }
 
-export async function reloadWorkload() {
-  state.workloadUsers = await fetchWorkload();
+export async function reloadWorkload({ shouldApply } = {}) {
+  const seq = ++workloadRequestSeq;
+  const users = await fetchWorkload();
+  if (seq !== workloadRequestSeq || (shouldApply && !shouldApply())) return;
+  state.workloadUsers = users;
   rerender();
 }
