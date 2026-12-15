@@ -1499,7 +1499,8 @@ def create_task():
 
     # canale "ticket" (vedi ticket_owner_id in init_db.py), da delegare subito a un collega:
     # senza parent_id è una banana "solitaria" (nessuna casa nell'albero del creatore), con
-    # parent_id è una banana "agganciata" a un nodo del creatore ("Lancia una banana qui"),
+    # parent_id è una banana "agganciata" a un nodo del creatore (oggi dall'interfaccia si
+    # ottiene soprattutto con "Delega come banana" su una foglia esistente, vedi delegate_task),
     # che lì resta visibile anche dopo che l'esecutore l'ha sistemata nel proprio albero
     is_ticket = bool(data.get("is_ticket"))
     ticket_owner_id = current_user_id() if is_ticket else None
@@ -1941,16 +1942,22 @@ def delegate_task(task_id):
             return {"error": "Utente non trovato"}, 404
         if executor["id"] == current_user_id():
             return {"error": "Non puoi delegare un task a te stesso"}, 400
+        # "Delega come banana": la foglia stessa diventa una banana agganciata (resta dov'è
+        # nell'albero del committente, l'esecutore la sistema nel proprio dopo averla
+        # accettata); su una radice diventa di fatto una banana solitaria. Senza il flag
+        # ticket_owner_id resta com'è (una banana rifiutata e ridelegata resta una banana)
+        ticket_owner_id = current_user_id() if data.get("as_ticket") else task["ticket_owner_id"]
         statements = [
             ("DELETE FROM task_dependencies WHERE task_id = ? OR depends_on_id = ?", (task_id, task_id)),
             (
                 """
                 UPDATE tasks SET
                     owner_id = ?, committente_user_id = ?, executor_user_id = ?,
-                    delegation_status = ?, delegation_notice = NULL, assegnato = NULL, focus = 0
+                    delegation_status = ?, delegation_notice = NULL, assegnato = NULL, focus = 0,
+                    ticket_owner_id = ?
                 WHERE id = ?
                 """,
-                (executor["id"], current_user_id(), executor["id"], DELEGATION_IN_ATTESA, task_id),
+                (executor["id"], current_user_id(), executor["id"], DELEGATION_IN_ATTESA, ticket_owner_id, task_id),
             ),
         ]
         execute_transaction(statements)

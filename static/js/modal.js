@@ -50,6 +50,7 @@ const fieldAssegnazioneEditableWrapper = document.getElementById("field-assegnaz
 const fieldAssegnazioneInternaControls = document.getElementById("field-assegnazione-interna-controls");
 const fieldAssegnatoInterna = document.getElementById("field-assegnato-interna");
 const delegaBtn = document.getElementById("delega-btn");
+const delegaBananaBtn = document.getElementById("delega-banana-btn");
 const fieldAssegnazioneExecutorWrapper = document.getElementById("field-assegnazione-executor-wrapper");
 const fieldAssegnazioneExecutorInfo = document.getElementById("field-assegnazione-executor-info");
 const fieldAssegnazioneExecutorActions = document.getElementById("field-assegnazione-executor-actions");
@@ -163,6 +164,8 @@ function applyOpenTaskRules() {
   // il bottone Delega resta inattivo finché non è indicato un esecutore, interno o esterno
   const hasExecutor = !!fieldAssegnatoInterna.value || !!fieldAssegnato.value.trim();
   delegaBtn.disabled = !canAssign || !hasExecutor;
+  // banana: solo verso un collega registrato (come per la creazione di un ticket)
+  delegaBananaBtn.disabled = !canAssign || !fieldAssegnatoInterna.value || !!fieldAssegnato.value.trim();
 }
 
 fieldDeadline.addEventListener("change", () => {
@@ -254,6 +257,7 @@ function applyAssegnazioneCreateMode() {
   fieldAssegnazioneInternaControls.classList.add("hidden");
   fieldAssegnatoEsternaWrapper.classList.remove("hidden");
   delegaBtn.classList.add("hidden");
+  delegaBananaBtn.classList.add("hidden");
   fieldAssegnazioneExecutorWrapper.classList.add("hidden");
   fieldAssegnazioneCommittenteWrapper.classList.add("hidden");
   completamentoConfermaWrapper.classList.add("hidden");
@@ -274,6 +278,7 @@ function applyAssegnazioneTicketCreateMode() {
   fieldAssegnatoInterna.value = "";
   populateInternaSelect();
   delegaBtn.classList.add("hidden");
+  delegaBananaBtn.classList.add("hidden");
   fieldAssegnazioneExecutorWrapper.classList.add("hidden");
   fieldAssegnazioneCommittenteWrapper.classList.add("hidden");
   completamentoConfermaWrapper.classList.add("hidden");
@@ -353,6 +358,8 @@ function applyAssegnazioneSection(node, isOwner) {
     // ragione della creazione, vedi applyAssegnazioneTicketCreateMode
     fieldAssegnatoEsternaWrapper.classList.toggle("hidden", node.ticket_owner_id != null);
     delegaBtn.classList.remove("hidden");
+    // su una banana già (rifiutata e qui di nuovo) il normale Delega la ridelega già come banana
+    delegaBananaBtn.classList.toggle("hidden", node.ticket_owner_id != null);
     fieldAssegnato.value = node.assegnato || "";
     fieldAssegnatoInterna.value = "";
     populateInternaSelect();
@@ -362,7 +369,7 @@ function applyAssegnazioneSection(node, isOwner) {
   }
 }
 
-delegaBtn.addEventListener("click", async () => {
+async function delegateFromModal(asTicket) {
   if (editingId === null) return;
   const executorUsername = fieldAssegnatoInterna.value || null;
   const externalName = fieldAssegnato.value.trim() || null;
@@ -371,13 +378,18 @@ delegaBtn.addEventListener("click", async () => {
     return;
   }
   try {
-    await delegateTask(editingId, { executor_username: executorUsername, external_name: externalName });
+    await delegateTask(editingId, {
+      executor_username: executorUsername, external_name: externalName, as_ticket: asTicket,
+    });
     closeModal();
     afterSaveCallback();
   } catch (err) {
     alert(err.message);
   }
-});
+}
+
+delegaBtn.addEventListener("click", () => delegateFromModal(false));
+delegaBananaBtn.addEventListener("click", () => delegateFromModal(true));
 
 acceptDelegationBtn.addEventListener("click", async () => {
   if (editingId === null) return;
@@ -649,8 +661,9 @@ export function openCreateModal(parentId) {
 // canale di delega "ticket": una foglia senza casa nell'albero del committente (parent_id
 // sempre null), creata e delegata in un solo passaggio — vedi applyAssegnazioneTicketCreateMode
 // e il ramo mode === "create-ticket" in submitForm
-// parentId: "Lancia una banana qui" dal menu di un nodo — banana agganciata, resta visibile
-// sotto quel nodo anche dopo che l'esecutore l'ha sistemata nel proprio albero
+// parentId: banana agganciata nuova sotto un nodo. Oggi nessuna voce dell'interfaccia lo
+// passa (la voce "Lancia una banana qui" è stata sostituita da "Delega come banana" su una
+// foglia esistente), ma il backend la supporta ancora
 export function openCreateTicketModal(parentId = null) {
   mode = "create-ticket";
   creatingParentId = parentId;

@@ -12,7 +12,7 @@ import {
   STATUS_IN_LISTA,
 } from "./utils.js";
 import { deleteTask, setFocus, moveTask, resetAllNotifications } from "./api.js";
-import { openCreateModal, openCreateTicketModal, openEditModal } from "./modal.js";
+import { openCreateModal, openEditModal } from "./modal.js";
 import { showContextMenu } from "./context_menu.js";
 import { showConfirmDialog } from "./confirm_dialog.js";
 import { openGanttView, openGanttViewForAllProjects } from "./render_gantt.js";
@@ -163,13 +163,6 @@ function nodeContextMenuItems(node, hasChildren, isOwner) {
       disabled: !canAddChild,
       onClick: () => openCreateModal(node.id),
     });
-    // banana "agganciata": nuova foglia figlia delegata subito come banana, che resta qui
-    // per il committente anche dopo che l'esecutore l'ha sistemata nel proprio albero
-    items.push({
-      label: "🍌 Lancia una banana qui",
-      disabled: !canAddChild,
-      onClick: () => openCreateTicketModal(node.id),
-    });
   }
 
   items.push({
@@ -316,7 +309,7 @@ function renderNode(node, searchText, tasksById) {
   if (node.delegation_notice && node.committente_user_id === state.currentUser?.id) {
     title.classList.add(`delegation-notice-${node.delegation_notice}`);
   }
-  title.title = "Clic sinistro: leggi le note. Clic destro: azioni sul nodo.";
+  title.title = "Clic: leggi le note. Doppio clic: Configurazione. Clic destro: azioni sul nodo.";
   if (state.selectedNoteNodeId === node.id) title.classList.add("selected-node");
   title.textContent = node.title;
   title.onclick = () => {
@@ -531,8 +524,30 @@ function renderUserRootRow(tree, childrenUl) {
   return li;
 }
 
+// doppio clic su una riga (titolo o spazio vuoto, non i bottoni/badge) → Configurazione.
+// Non un listener "dblclick": il primo clic sul titolo seleziona le note e fa un rerender,
+// quindi il secondo cade su un elemento nuovo e il browser non emette affatto dblclick. Si
+// usa il secondo click (e.detail === 2), delegato sul container persistente. Il primo clic
+// resta innocuo (seleziona le note di quello stesso nodo), nessun conflitto con le altre azioni.
+function ensureDoubleClickConfig(container) {
+  if (container.dataset.dblclickReady) return;
+  container.dataset.dblclickReady = "true";
+  container.addEventListener("click", (e) => {
+    if (e.detail !== 2) return;
+    const row = e.target.closest(".tree-row");
+    if (!row || !(e.target === row || e.target.classList.contains("node-title"))) return;
+    const li = row.closest("li[data-node-id]");
+    if (!li) return; // riga radice dell'utente
+    const node = state.tasks.find((t) => String(t.id) === li.dataset.nodeId);
+    if (!node) return;
+    window.getSelection()?.removeAllRanges(); // il doppio clic seleziona la parola del titolo
+    openEditModal(node);
+  });
+}
+
 export function renderTree(container) {
   ensureRootDropZone(container);
+  ensureDoubleClickConfig(container);
   renderSearchBox(container);
 
   const searchText = state.searchText.trim();
