@@ -1801,6 +1801,14 @@ td.leaf-title-cell:hover {
   cursor: pointer;
 }
 
+/* Delega / Delega come banana restano disattivati finché manca un esecutore (o EX/DL, vedi
+   applyOpenTaskRules in modal.js): senza questo stile sembrerebbero cliccabili */
+#delega-btn:disabled,
+#delega-banana-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* fuori dal <fieldset> (vedi #field-completamento-conferma in templates/index.html): resta
    cliccabile per il committente anche quando il resto del form è disabilitato */
 #field-completamento-conferma,

@@ -156,10 +156,15 @@ function applyOpenTaskRules() {
 
   fieldDeadlineLabel.classList.toggle("field-warning", invalid);
   modalSubmit.disabled = invalid;
+  if (!(ex && dl)) fieldAssegnato.value = "";
+  applyAssegnazioneRules();
+}
 
-  const canAssign = !!(ex && dl);
+// campi Interna/Esterna e bottoni Delega: separata da applyOpenTaskRules perché va riapplicata
+// anche dopo applyCompletionLock(false), che riabilita in blocco ogni controllo del form
+function applyAssegnazioneRules() {
+  const canAssign = !!(fieldExecutionDate.value && fieldDeadline.value);
   fieldAssegnato.disabled = !canAssign;
-  if (!canAssign) fieldAssegnato.value = "";
   fieldAssegnatoInterna.disabled = !canAssign;
   // il bottone Delega resta inattivo finché non è indicato un esecutore, interno o esterno
   const hasExecutor = !!fieldAssegnatoInterna.value || !!fieldAssegnato.value.trim();
@@ -798,6 +803,7 @@ function applyCompletionLock(locked) {
     if (el.id === "field-label" || el.id === "field-status") return;
     el.disabled = locked;
   });
+  if (!locked) applyAssegnazioneRules();
 }
 
 // la checklist esiste solo sulle foglie: se una trasformazione in-modale fa
