@@ -24,7 +24,7 @@ from flask import Blueprint, current_app, g, jsonify, request
 from database import execute_db, query_one
 
 SERVER_NAME = "leaf"
-SERVER_VERSION = "2.1.0"
+SERVER_VERSION = "2.2.0"
 DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 
 mcp_bp = Blueprint("mcp", __name__)
@@ -483,6 +483,81 @@ def tool_create_task(args):
     return text
 
 
+# campi della finestra di configurazione che update_task passa così come sono a PUT /tasks/<id>
+UPDATE_PLAIN_FIELDS = (
+    "title", "description", "execution_date", "deadline", "estimated_days",
+    "assegnato", "project_code", "dependency_ids",
+)
+LEAF_STATES = {"aperto": None, "quarantena": 8, "completato": 9, "interrotto": 10}
+BRANCH_STATES = {"aperto": None, "quarantena": 8, "interrotto": 10}
+
+
+def tool_update_task(args):
+    """Modifica i parametri di un task come dalla finestra di configurazione di Leaf: passa
+    da PUT /tasks/<id> (e PATCH .../focus), quindi con le stesse regole del browser."""
+    task_id = int(args["task_id"])
+    tasks, by_id = load_tasks()
+    task = by_id.get(task_id)
+    if task is None:
+        raise LeafError(f"Task #{task_id} non trovato (o non visibile al tuo utente).")
+
+    payload = {key: args[key] for key in UPDATE_PLAIN_FIELDS if key in args}
+    if "dependency_ids" in payload:
+        payload["dependency_ids"] = [int(x) for x in payload["dependency_ids"] or []]
+
+    if args.get("state") is not None:
+        state = str(args["state"]).strip().lower()
+        if is_leaf(task):
+            if state not in LEAF_STATES:
+                raise LeafError("Stato non valido per una foglia: usa aperto, quarantena, completato o interrotto.")
+            payload["label"] = "APERTO" if state == "aperto" else "CHIUSO"
+            if state != "aperto":
+                payload["status"] = LEAF_STATES[state]
+        else:
+            # su un ramo "chiuso" è solo un'etichetta di visibilità (branch_closed_status)
+            if state not in BRANCH_STATES:
+                raise LeafError("Stato non valido per un ramo: usa aperto, quarantena o interrotto.")
+            payload["branch_closed_status"] = BRANCH_STATES[state]
+
+    focus = args.get("focus")
+    if not payload and focus is None:
+        raise LeafError("Nessuna modifica indicata.")
+
+    # fotografia dei valori prima della modifica, per il registro (e per poter rimediare)
+    before_keys = set(payload) | ({"focus"} if focus is not None else set())
+    before = {key: task.get(key) for key in before_keys}
+    before["status"] = task.get("status")
+    before["label"] = task.get("label")
+    logged = {"richiesta": args, "prima": before}
+
+    if payload:
+        status, body = leaf_write("PUT", f"/tasks/{task_id}", payload)
+        if status != 200:
+            reason = body.get("error") or f"errore HTTP {status}"
+            audit("update_task", logged, f"rifiutato: {reason}", task_id)
+            raise LeafError(f"Leaf non ha modificato il task: {reason}")
+    if focus is not None:
+        status, body = leaf_write("PATCH", f"/tasks/{task_id}/focus", {"focus": bool(focus)})
+        if status != 200:
+            reason = body.get("error") or f"errore HTTP {status}"
+            outcome = "focus rifiutato" + (" (altri campi modificati)" if payload else "") + f": {reason}"
+            audit("update_task", logged, outcome, task_id)
+            raise LeafError(
+                ("Campi modificati, ma " if payload else "") + f"Leaf non ha cambiato il focus: {reason}"
+            )
+    audit("update_task", logged, "modificato", task_id)
+
+    tasks, by_id = load_tasks()
+    updated = by_id.get(task_id)
+    lines = ["Modificato: " + (task_line(updated, by_id) if updated else f"#{task_id}")]
+    for key in sorted(before_keys):
+        old = before.get(key)
+        new = updated.get(key) if updated else None
+        if old != new:
+            lines.append(f"  {key}: {old!r} → {new!r}")
+    return "\n".join(lines)
+
+
 TOOLS = {
     "whoami": {
         "fn": tool_whoami,
@@ -569,8 +644,7 @@ TOOLS = {
         "write": True,
         "description": (
             "Crea un nuovo nodo in Leaf: un progetto radice (senza parent_id) o un sotto-nodo di un nodo "
-            "esistente. È l'unica operazione di scrittura disponibile: non modifica né cancella nodi "
-            "esistenti. Prima di crearne più d'uno, riepiloga all'utente cosa stai per creare. Sotto una "
+            "esistente (per modificare un nodo esistente usa update_task). Prima di crearne più d'uno, riepiloga all'utente cosa stai per creare. Sotto una "
             "foglia vuota (es. un progetto appena creato) si possono aggiungere sotto-nodi liberamente; se "
             "invece la foglia ha dati (date, stima, assegnatario, dipendenze...), lo strumento rifiuta e "
             "serve convert_leaf=true, da usare SOLO dopo un sì esplicito dell'utente, mai deciso da te. "
@@ -589,6 +663,36 @@ TOOLS = {
                 "convert_leaf": {"type": "boolean", "description": "Serve solo se il padre è una foglia con dati: true SOLO dopo che l'utente ha detto sì esplicitamente in questa conversazione."},
             },
             "required": ["title"],
+        },
+    },
+    "update_task": {
+        "fn": tool_update_task,
+        "write": True,
+        "description": (
+            "Modifica i parametri di un task esistente come dalla finestra di configurazione di Leaf: "
+            "titolo, descrizione, date EX/DL, stima, assegnatario, codice progetto, dipendenze, stato "
+            "aperto/chiuso e focus. Passa solo i campi da cambiare; per svuotare un campo passa null. "
+            "Le regole di Leaf restano valide (es. date e stima di un ramo sono calcolate dai figli, lo "
+            "stato di una foglia aperta è automatico). Non cancella né sposta nodi e non gestisce deleghe. "
+            "Modifica solo ciò che l'utente ha chiesto; se le modifiche riguardano più task, riepilogale "
+            "prima all'utente. Date in formato AAAA-MM-GG."
+        ),
+        "schema": {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "integer", "description": "ID del task da modificare."},
+                "title": {"type": "string", "description": "Nuovo titolo (max 60 caratteri)."},
+                "description": {"type": ["string", "null"], "description": "Nuova descrizione (max 300 caratteri); null per svuotarla."},
+                "execution_date": {"type": ["string", "null"], "description": "Data di esecuzione EX (solo foglie); null per toglierla."},
+                "deadline": {"type": ["string", "null"], "description": "Scadenza DL (solo foglie); null per toglierla."},
+                "estimated_days": {"type": ["number", "null"], "description": "Tempo stimato in giorni (solo foglie); null per toglierlo."},
+                "assegnato": {"type": ["string", "null"], "description": "Assegnatario esterno (testo libero, max 20 caratteri; servono EX e DL); null per toglierlo."},
+                "project_code": {"type": ["string", "null"], "description": "Codice progetto XXX-20AA (solo progetti radice, se autorizzato); null per toglierlo."},
+                "dependency_ids": {"type": "array", "items": {"type": "integer"}, "description": "Elenco COMPLETO dei task da cui dipende (sostituisce quello attuale; [] per nessuna)."},
+                "state": {"type": "string", "enum": ["aperto", "quarantena", "completato", "interrotto"], "description": "Foglia: riapre o chiude con quello stato. Ramo: aperto, quarantena o interrotto (solo etichetta di visibilità)."},
+                "focus": {"type": "boolean", "description": "true per mettere il focus su questa foglia (toglie quello attuale), false per toglierlo."},
+            },
+            "required": ["task_id"],
         },
     },
 }

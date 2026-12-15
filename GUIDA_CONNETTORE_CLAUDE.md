@@ -5,7 +5,7 @@ Con il connettore Leaf puoi fare a Claude domande sui tuoi task in linguaggio na
 ## Cosa fa (e cosa non fa)
 
 - **Lettura**: Claude può leggere i tuoi task, le note, le checklist e il carico di lavoro.
-- **Creazione di nodi, solo se abilitata**: se l'amministratore ha abilitato la scrittura per il tuo utente, Claude può anche **creare** nuovi nodi (progetti e sotto-attività). **Non può modificare né cancellare** nodi esistenti: quello si fa solo da Leaf nel browser. Senza abilitazione il connettore è in sola lettura e il server Leaf rifiuta qualunque scrittura.
+- **Creazione e modifica, solo se abilitate**: se l'amministratore ha abilitato la scrittura per il tuo utente, Claude può anche **creare** nuovi nodi e **modificare** i parametri dei tuoi task come faresti tu dalla finestra di configurazione: titolo, descrizione, date, stima, assegnatario, codice progetto, dipendenze, apertura/chiusura e focus. **Non può cancellare né spostare** nodi, né gestire le deleghe: quello si fa solo da Leaf nel browser. Senza abilitazione il connettore è in sola lettura e il server Leaf rifiuta qualunque scrittura.
 - **Vede solo i tuoi dati**, gli stessi che vedi tu accedendo a Leaf dal browser (i tuoi task e quelli che hai delegato). Non vede l'albero degli altri colleghi.
 - **Funziona solo in rete aziendale** (o in VPN): il connettore parla direttamente con il server Leaf, che non è raggiungibile da internet.
 
@@ -109,13 +109,14 @@ Claude sceglie da solo lo strumento giusto. Alcuni esempi:
 
 Dietro le quinte Claude dispone di questi strumenti di lettura: `whoami`, `list_tasks`, `search_tasks`, `get_task`, `get_task_tree`, `get_notes`, `get_workload`.
 
-### Creare nodi (se abilitato)
+### Creare e modificare task (se abilitato)
 
-Esempi: *"Crea sotto il progetto S495 un nodo 'Collaudo' con le sotto-attività 'Prova a vuoto' e 'Prova a carico'"*, oppure *"Trasforma questi appunti di riunione in attività sotto il progetto 034-2024"*.
+Esempi: *"Crea sotto il progetto S495 un nodo 'Collaudo' con le sotto-attività 'Prova a vuoto' e 'Prova a carico'"*, *"Trasforma questi appunti di riunione in attività sotto il progetto 034-2024"*, *"Sposta la deadline di #626 al 20 gennaio"*, *"Chiudi come completato il task 'Validazione IDC'"*.
 
-- **Claude Desktop ti chiede il permesso per ogni nodo creato.** Leggi cosa sta per creare e dove. Per lo strumento `create_task` **non scegliere "Consenti sempre"**: la conferma è la tua protezione contro un'interpretazione sbagliata.
+- **Claude Desktop ti chiede il permesso per ogni creazione o modifica.** Leggi cosa sta per fare e su quale task. Per gli strumenti `create_task` e `update_task` **non scegliere "Consenti sempre"**: la conferma è la tua protezione contro un'interpretazione sbagliata (per esempio il task sbagliato fra due con nomi simili).
+- Valgono le stesse regole di Leaf nel browser: per esempio date e stima di un ramo sono calcolate dai figli, e lo stato di una foglia aperta è automatico. Se una modifica non è ammessa, Claude ti riporta il motivo.
 - Se il nodo padre è una **foglia con dei dati** (date, stima, assegnatario, dipendenze...), aggiungendole un sotto-nodo diventa un ramo e quei dati si perdono (come quando lo fai dal browser): Claude in quel caso deve fermarsi e chiederti conferma. Sotto una foglia vuota, per esempio un progetto appena creato, procede senza chiedere.
-- Ogni creazione fatta tramite Claude viene registrata sul server (chi, quando, cosa).
+- Ogni creazione e modifica fatta tramite Claude viene registrata sul server (chi, quando, cosa, e per le modifiche anche i valori di prima): in caso di errore l'amministratore può ricostruire com'era.
 
 Se vuoi riferirti a un task preciso, puoi citare il suo numero (`#626`): è quello che Claude mostra nelle risposte.
 
@@ -155,14 +156,14 @@ Una tantum, sul PC dove gira il server Leaf:
 
    Il token viene mostrato una sola volta (nel database si conserva solo l'hash). Consegnalo al collega in modo riservato. Rieseguire il comando per lo stesso utente emette un nuovo token e **invalida il precedente**.
 4. **Revoca un accesso**: `python manage_users.py revoke-token --username mario`.
-5. **Abilita la creazione di nodi** (di default il token è in sola lettura): `python manage_users.py grant-token-write --username mario`; per tornare alla sola lettura: `revoke-token-write`. `list-users` mostra chi ha il token e con quali permessi. Vale subito lato server, senza riavviarlo. Il collega non deve reinstallare nulla, ma deve **riavviare l'estensione** (in *Impostazioni → Estensioni* spegnere e riaccendere *Leaf*, oppure chiudere del tutto e riaprire Claude Desktop): Claude Desktop legge l'elenco degli strumenti solo all'avvio dell'estensione, e una nuova conversazione non basta.
-6. **Registro delle scritture**: ogni creazione tentata tramite Claude finisce nella tabella `mcp_audit_log` (utente, strumento, dati, esito, id del nodo creato).
+5. **Abilita creazione e modifica dei task** (di default il token è in sola lettura): `python manage_users.py grant-token-write --username mario`; per tornare alla sola lettura: `revoke-token-write`. `list-users` mostra chi ha il token e con quali permessi. Vale subito lato server, senza riavviarlo. Il collega non deve reinstallare nulla, ma deve **riavviare l'estensione** (in *Impostazioni → Estensioni* spegnere e riaccendere *Leaf*, oppure chiudere del tutto e riaprire Claude Desktop): Claude Desktop legge l'elenco degli strumenti solo all'avvio dell'estensione, e una nuova conversazione non basta.
+6. **Registro delle scritture**: ogni creazione o modifica tentata tramite Claude finisce nella tabella `mcp_audit_log` (utente, strumento, dati, esito, id del task; per `update_task` anche i valori precedenti, in `arguments` → `prima`).
 
 **Estensione `leaf.mcpb`.** È il file da consegnare ai colleghi (si trova in `leaf_mcp/`). Va rigenerata solo se cambiano `leaf_mcp/mcpb/manifest.json` o `leaf_mcp/mcpb/server/index.js`: alza `version` nel manifest e lancia `python leaf_mcp/build_mcpb.py`.
 
 **Come è fatto.** L'estensione (o `leaf_mcp.py`, nell'installazione manuale) sui PC è solo un ponte: inoltra ogni richiesta di Claude a `POST /mcp` sul server Leaf, dove stanno tutti gli strumenti (`leaf_mcp_server.py`). Per aggiungere o modificare uno strumento basta aggiornare e riavviare il server: **sui PC dei colleghi non va reinstallato nulla**. (Chi avesse ancora la prima versione dello script, quella che conteneva gli strumenti, continua a funzionare, ma conviene sostituirla con la nuova.)
 
 Note:
-- Il token identifica l'utente come il login, ma sulle normali pagine/API di Leaf consente **solo richieste in lettura** (GET): qualunque tentativo di scrittura riceve `403`. L'unica eccezione è `POST /mcp`, l'ingresso del connettore: lì l'unico strumento che scrive è `create_task`, visibile e utilizzabile solo dagli utenti abilitati con `grant-token-write`, e che passa dalle stesse regole di Leaf usate dal browser. `/mcp` accetta solo il token, non il login del browser. Ogni collega vede solo ciò che vedrebbe accedendo da browser; un superuser con token vede comunque solo i propri dati, non la vista di supervisione.
+- Il token identifica l'utente come il login, ma sulle normali pagine/API di Leaf consente **solo richieste in lettura** (GET): qualunque tentativo di scrittura riceve `403`. L'unica eccezione è `POST /mcp`, l'ingresso del connettore: lì gli strumenti che scrivono sono `create_task` e `update_task`, visibili e utilizzabili solo dagli utenti abilitati con `grant-token-write`, e che passano dalle stesse regole di Leaf usate dal browser. Cancellazioni, spostamenti e deleghe restano possibili solo dal browser. `/mcp` accetta solo il token, non il login del browser. Ogni collega vede solo ciò che vedrebbe accedendo da browser; un superuser con token vede comunque solo i propri dati, non la vista di supervisione.
 - Leaf gira in HTTP semplice sulla LAN: il token viaggia in chiaro sulla rete interna, come già le password del login. Non esporre Leaf fuori dalla rete aziendale senza HTTPS.
 - Per verificare il connettore senza Claude, dal PC del collega: `curl -H "Authorization: Bearer <token>" http://192.168.13.114:8000/me` deve rispondere con il suo utente.

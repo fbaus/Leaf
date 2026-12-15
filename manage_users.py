@@ -9,7 +9,7 @@ Uso:
   python manage_users.py revoke-project-code --username mario
   python manage_users.py create-token --username mario   (token per il connettore Claude/MCP)
   python manage_users.py revoke-token --username mario
-  python manage_users.py grant-token-write --username mario   (il token può creare nodi via Claude)
+  python manage_users.py grant-token-write --username mario   (il token può creare e modificare task via Claude)
   python manage_users.py revoke-token-write --username mario
 """
 
@@ -133,7 +133,7 @@ def create_token(username):
     print(f'Token API per "{username}" (copialo ora, non verrà più mostrato):\n')
     print(token)
     can_write = row[1]
-    scope = ("in lettura e, tramite Claude, in scrittura (creazione nodi)" if can_write
+    scope = ("in lettura e, tramite Claude, in scrittura (creazione e modifica task)" if can_write
              else "in SOLA LETTURA (scrittura: grant-token-write)")
     print(f"\nQuesto token dà accesso {scope} ai dati di questo utente: va tenuto riservato.")
 
@@ -160,7 +160,7 @@ def set_token_write(username, allowed):
     if not changed:
         print(f'Nessun utente "{username}".')
     elif allowed:
-        print(f'Il token di "{username}" ora può anche creare nodi tramite Claude.')
+        print(f'Il token di "{username}" ora può anche creare e modificare task tramite Claude.')
     else:
         print(f'Il token di "{username}" ora è di sola lettura.')
 

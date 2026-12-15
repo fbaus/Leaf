@@ -118,7 +118,7 @@ Sul server usare sempre il Python del venv:
         (mostra il token UNA sola volta; rilanciarlo invalida quello vecchio)
     .\venv\Scripts\python.exe manage_users.py revoke-token --username mario
     .\venv\Scripts\python.exe manage_users.py grant-token-write --username mario
-        (il token può anche CREARE nodi tramite Claude; default: sola lettura)
+        (il token può anche CREARE e MODIFICARE task tramite Claude; default: sola lettura)
     .\venv\Scripts\python.exe manage_users.py revoke-token-write --username mario
 Questi comandi non richiedono di fermare il servizio.
 Altri comandi utenti: vedi comandi_gestione_utenti.txt
