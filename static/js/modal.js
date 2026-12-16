@@ -1,7 +1,7 @@
 import {
   createTask, updateTask, setFocus, recomputeRollup,
   fetchUsers, delegateTask, acceptDelegation, acceptDelegationAsTicket, declineDelegation,
-  cancelDelegation, withdrawDelegation, ackCancelNotice, ackDelegationNotice, ackEscalation, confirmCompletion, rejectCompletion,
+  cancelDelegation, withdrawDelegation, ackCancelNotice, removeDependency, ackDelegationNotice, ackEscalation, confirmCompletion, rejectCompletion,
 } from "./api.js";
 import {
   STATUS_META, CLOSED_STATUSES, BRANCH_CLOSED_STATUSES, isLeaf, buildTree,
@@ -91,6 +91,13 @@ let editingId = null;
 let creatingParentId = null;
 let afterSaveCallback = () => {};
 let selectedDependencyIds = new Set();
+// dipendenze verso task che l'utente non vede (foglia delegata che dipende da un task del
+// committente): id -> {title, deadline, owner_username}, da /tasks (external_dependencies)
+let externalDependencies = new Map();
+// chi può togliere una dipendenza con la ✕ del riepilogo: "local" = l'owner, la toglie dalla
+// selezione e vale al Salva (come il picker); "remote" = il committente di una foglia
+// delegata, per cui il form è in sola lettura: la toglie subito sul server; null = nessuno
+let dependencyRemoveMode = null;
 let editingIsLeaf = true; // un nodo nuovo è sempre una foglia
 let cancelDelegationMode = null; // "withdraw" (in attesa) o "cancel" (accettata), vedi applyAssegnazioneSection
 
@@ -138,10 +145,50 @@ function updateDependenciesSummary() {
   // il basso e oltre la sua altezza massima scorre, invece di troncare con l'ellissi
   [...selectedDependencyIds].forEach((id) => {
     const t = state.tasks.find((x) => x.id === id);
+    const ext = externalDependencies.get(id);
     const line = document.createElement("div");
-    line.textContent = t ? t.title : `#${id}`;
+    line.className = "dependency-line";
+    const text = document.createElement("span");
+    if (t) {
+      text.textContent = t.title;
+    } else if (ext) {
+      // non è un nodo del proprio albero: titolo, deadline e responsabile bastano a capire
+      // cosa si sta aspettando e da chi
+      const scad = ext.deadline ? ` — scad. ${ext.deadline.split("-").reverse().join("/")}` : "";
+      text.textContent = `${ext.title}${scad} — ${ext.owner_username}`;
+      text.title = "Task di un altro utente, non presente nel tuo albero";
+      line.classList.add("dependency-line-external");
+    } else {
+      text.textContent = `#${id}`;
+    }
+    line.appendChild(text);
+    if (dependencyRemoveMode) line.appendChild(dependencyRemoveButton(id));
     dependenciesSummary.appendChild(line);
   });
+}
+
+// uno <span>, non un <button>: per il committente il <fieldset> del form è disabilitato e
+// disabiliterebbe anche un bottone al suo interno
+function dependencyRemoveButton(id) {
+  const x = document.createElement("span");
+  x.className = "dependency-remove";
+  x.textContent = "✕";
+  x.title = "Togli questa dipendenza";
+  x.onclick = async () => {
+    if (dependencyRemoveMode === "remote") {
+      try {
+        await removeDependency(editingId, id);
+        afterSaveCallback();
+      } catch (err) {
+        alert(err.message);
+        return;
+      }
+    }
+    selectedDependencyIds.delete(id);
+    updateDependenciesSummary();
+    applyOpenTaskRules();
+  };
+  return x;
 }
 
 // ---------------------------------------------------------------------------
@@ -661,6 +708,8 @@ export function openCreateModal(parentId) {
   editingId = null;
   editingIsLeaf = true; // un nodo nuovo è sempre una foglia
   selectedDependencyIds = new Set();
+  externalDependencies = new Map();
+  dependencyRemoveMode = "local";
 
   titleEl.textContent = parentId === null ? "Nuovo progetto" : "Nuova sotto-attività";
   form.reset();
@@ -701,6 +750,8 @@ export function openCreateTicketModal(parentId = null) {
   editingId = null;
   editingIsLeaf = true;
   selectedDependencyIds = new Set();
+  externalDependencies = new Map();
+  dependencyRemoveMode = "local";
 
   titleEl.textContent = "Lancia una banana";
   form.reset();
@@ -912,6 +963,10 @@ export async function openEditModal(node) {
   }
 
   selectedDependencyIds = new Set(fresh.dependency_ids || []);
+  externalDependencies = new Map((fresh.external_dependencies || []).map((e) => [e.id, e]));
+  dependencyRemoveMode = isOwner
+    ? "local"
+    : fresh.committente_user_id === state.currentUser?.id ? "remote" : null;
 
   titleEl.textContent = "Configura nodo";
   fieldTitle.value = fresh.title || "";

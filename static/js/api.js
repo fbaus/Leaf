@@ -61,6 +61,10 @@ export function deleteTask(id) {
   return fetch(`/tasks/${id}`, { method: "DELETE" }).then(handle);
 }
 
+export function removeDependency(taskId, depId) {
+  return fetch(`/tasks/${taskId}/dependencies/${depId}`, { method: "DELETE" }).then(handle);
+}
+
 export function fetchAncestors(id) {
   return fetch(`/tasks/${id}/ancestors`).then(handle);
 }

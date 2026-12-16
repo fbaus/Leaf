@@ -300,7 +300,13 @@ def tool_get_task(args):
         out.append(f"Descrizione: {task['description']}")
     out.append(f"Proprietario: {task.get('owner_username')}")
     if task.get("dependency_ids"):
-        deps = [f"#{d} {by_id[d]['title']}" if d in by_id else f"#{d}" for d in task["dependency_ids"]]
+        hidden = {e["id"]: e for e in task.get("external_dependencies") or []}
+        deps = [
+            f"#{d} {by_id[d]['title']}" if d in by_id
+            else f"#{d} {hidden[d]['title']} (di {hidden[d]['owner_username']}, deadline {hidden[d]['deadline'] or '—'})" if d in hidden
+            else f"#{d}"
+            for d in task["dependency_ids"]
+        ]
         out.append("Dipende da: " + "; ".join(deps))
     if task.get("branch_closed_status"):
         out.append(f"Ramo chiuso come: {STATUS_NAMES.get(task['branch_closed_status'])}")

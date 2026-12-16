@@ -1308,6 +1308,27 @@ td.leaf-title-cell:hover {
   box-sizing: border-box;
 }
 
+.dependency-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* dipendenza verso un task di un altro utente, non presente nel proprio albero */
+.dependency-line-external {
+  font-style: italic;
+}
+
+.dependency-remove {
+  flex: none;
+  cursor: pointer;
+  opacity: 0.6;
+}
+
+.dependency-remove:hover {
+  opacity: 1;
+}
+
 /* "Dipendenze" e il bottone "+" sullo stesso rigo dell'etichetta, allineati con
    justify-content:space-between (vedi .form-field-label-row) */
 #dependencies-picker-btn {

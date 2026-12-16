@@ -845,6 +845,12 @@ def validate_dependencies(task_id, dependency_ids):
             [current_user_id(), *dependency_ids],
         )
     }
+    # una dipendenza già presente resta ammessa anche se il target non è (più) dell'utente:
+    # la foglia delegata che dipende da un task del committente, o un task del committente che
+    # dipende da una sua foglia ora delegata. Salvare il form le conserva (o le toglie, se
+    # omesse); se ne possono aggiungere di nuove solo verso task propri
+    if task_id is not None:
+        existing_ids |= set(get_dependency_ids(task_id))
     missing = set(dependency_ids) - existing_ids
     if missing:
         raise ValueError(f"Dipendenza inesistente: {', '.join(map(str, missing))}")
@@ -1130,8 +1136,12 @@ def _owned_tasks_status_context():
     for t in tasks:
         if t["label"] == "APERTO":
             dep_statuses = [
+                # una dipendenza fuori dai task visibili (task del committente da cui dipende
+                # una foglia delegata) conta come non risolta: quelle risolte vengono già
+                # cancellate da cleanup_resolved_dependencies
                 resolve_dependency_status(d, tasks_by_id, children_by_parent, resolution_cache)
-                for d in deps_by_task.get(t["id"], []) if d in tasks_by_id
+                if d in tasks_by_id else None
+                for d in deps_by_task.get(t["id"], [])
             ]
             t["status"], _ = compute_open_status(
                 t["execution_date"], t["deadline"], t["assegnato"], dep_statuses, today,
@@ -1303,15 +1313,33 @@ def get_tasks():
             child["hidden_in_foglie"] = True
             stack.extend(children_by_parent.get(child["id"], []))
 
+    # dipendenze verso task che il viewer non vede (tipicamente: la foglia delegata dipende
+    # da un task del committente). Restano dipendenze vere (lo stato ne tiene conto, vedi
+    # sotto); al viewer servono almeno titolo, deadline e responsabile per mostrarle
+    hidden_dep_ids = {d for ids in deps_by_task.values() for d in ids if d not in tasks_by_id}
+    hidden_deps = {}
+    if hidden_dep_ids:
+        for r in query_db(
+            f"""
+            SELECT t.id, t.title, t.deadline, u.username AS owner_username
+            FROM tasks t JOIN users u ON u.id = t.owner_id
+            WHERE t.id IN ({','.join('?' * len(hidden_dep_ids))})
+            """,
+            list(hidden_dep_ids),
+        ):
+            hidden_deps[r["id"]] = dict(r)
+
     for t in tasks:
         t["dependency_ids"] = deps_by_task.get(t["id"], [])
+        t["external_dependencies"] = [hidden_deps[d] for d in t["dependency_ids"] if d in hidden_deps]
         t["escalation"] = False
         t["execution_passed"] = False
         if t["label"] == "APERTO":
             t["execution_passed"] = bool(t["execution_date"] and t["execution_date"] < today)
             dep_statuses = [
                 resolve_dependency_status(d, tasks_by_id, children_by_parent, resolution_cache)
-                for d in t["dependency_ids"] if d in tasks_by_id
+                if d in tasks_by_id else None  # non visibile: non risolta, vedi external_dependencies
+                for d in t["dependency_ids"]
             ]
             computed_status, escalated = compute_open_status(
                 t["execution_date"], t["deadline"], t["assegnato"], dep_statuses, today,
@@ -1947,8 +1975,10 @@ def delegate_task(task_id):
         # accettata); su una radice diventa di fatto una banana solitaria. Senza il flag
         # ticket_owner_id resta com'è (una banana rifiutata e ridelegata resta una banana)
         ticket_owner_id = current_user_id() if data.get("as_ticket") else task["ticket_owner_id"]
+        # le dipendenze restano (in entrambi i versi): l'esecutore vede quelle verso task del
+        # committente come external_dependencies (vedi /tasks) e può toglierle salvando il form;
+        # il committente le toglie con DELETE /tasks/<id>/dependencies/<dep_id>
         statements = [
-            ("DELETE FROM task_dependencies WHERE task_id = ? OR depends_on_id = ?", (task_id, task_id)),
             (
                 """
                 UPDATE tasks SET
@@ -2048,6 +2078,19 @@ def decline_delegation(task_id):
     )
     # una banana agganciata che l'esecutore aveva sistemato nel proprio albero ne esce
     after_child_removed(task["executor_parent_id"])
+    return {"status": "ok"}
+
+
+@app.route("/tasks/<int:task_id>/dependencies/<int:dep_id>", methods=["DELETE"])
+def remove_dependency(task_id, dep_id):
+    """Toglie una sola dipendenza. Serve al committente di una foglia delegata, che non può
+    salvare il form (per lui è in sola lettura) ma deve poter togliere un vincolo messo da
+    lui senza ritirare la delega; l'owner (anche l'esecutore) può usarla allo stesso modo."""
+    task = get_task(task_id)
+    me = current_user_id()
+    if task is None or me not in (task["owner_id"], task["committente_user_id"]):
+        return {"error": "Task non trovato"}, 404
+    execute_db("DELETE FROM task_dependencies WHERE task_id = ? AND depends_on_id = ?", (task_id, dep_id))
     return {"status": "ok"}
 
 
@@ -2220,8 +2263,12 @@ def get_workload():
     for t in tasks:
         if t["label"] == "APERTO":
             dep_statuses = [
+                # una dipendenza fuori dai task visibili (task del committente da cui dipende
+                # una foglia delegata) conta come non risolta: quelle risolte vengono già
+                # cancellate da cleanup_resolved_dependencies
                 resolve_dependency_status(d, tasks_by_id, children_by_parent, resolution_cache)
-                for d in deps_by_task.get(t["id"], []) if d in tasks_by_id
+                if d in tasks_by_id else None
+                for d in deps_by_task.get(t["id"], [])
             ]
             t["status"], _ = compute_open_status(
                 t["execution_date"], t["deadline"], t["assegnato"], dep_statuses, today,
