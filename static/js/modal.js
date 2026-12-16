@@ -1,7 +1,7 @@
 import {
   createTask, updateTask, setFocus, recomputeRollup,
   fetchUsers, delegateTask, acceptDelegation, acceptDelegationAsTicket, declineDelegation,
-  cancelDelegation, ackCancelNotice, ackDelegationNotice, ackEscalation, confirmCompletion, rejectCompletion,
+  cancelDelegation, withdrawDelegation, ackCancelNotice, ackDelegationNotice, ackEscalation, confirmCompletion, rejectCompletion,
 } from "./api.js";
 import {
   STATUS_META, CLOSED_STATUSES, BRANCH_CLOSED_STATUSES, isLeaf, buildTree,
@@ -64,6 +64,7 @@ const confirmCompletionBtn = document.getElementById("confirm-completion-btn");
 const rejectCompletionBtn = document.getElementById("reject-completion-btn");
 const annullaDelegaWrapper = document.getElementById("field-annulla-delega");
 const cancelDelegationBtn = document.getElementById("cancel-delegation-btn");
+const annullaDelegaHint = document.getElementById("annulla-delega-hint");
 const cancelNoticeWrapper = document.getElementById("field-cancel-notice");
 const cancelNoticeText = document.getElementById("field-cancel-notice-text");
 const dependenciesSummary = document.getElementById("dependencies-summary");
@@ -91,6 +92,7 @@ let creatingParentId = null;
 let afterSaveCallback = () => {};
 let selectedDependencyIds = new Set();
 let editingIsLeaf = true; // un nodo nuovo è sempre una foglia
+let cancelDelegationMode = null; // "withdraw" (in attesa) o "cancel" (accettata), vedi applyAssegnazioneSection
 
 // stesso formato di fmtPercent in render_workload.js (carico_lavoro è già arrotondato lato
 // server): "—" solo in creazione, quando il nodo non esiste ancora e non c'è nulla da
@@ -328,19 +330,25 @@ function applyAssegnazioneSection(node, isOwner) {
     if (delegatedInternally && node.completion_pending) {
       completamentoConfermaWrapper.classList.remove("hidden");
     }
-    // mirror di cancel_delegation in app.py: solo una delega accettata, non chiusa e senza
-    // un completamento in attesa (lì si decide con Conferma/Rifiuta). Prima dell'accettazione
-    // non serve: il committente elimina semplicemente il task
-    if (
-      delegatedInternally
-      && node.committente_user_id === state.currentUser?.id
-      && node.delegation_status === "accettata"
-      && !node.completion_pending
-      && node.label !== "CHIUSO"
-    ) {
-      cancelDelegationBtn.textContent = node.ticket_owner_id != null ? "Annulla banana" : "Annulla delega";
-      annullaDelegaWrapper.classList.remove("hidden");
+    // mirror di withdraw_delegation / cancel_delegation in app.py. Prima dell'accettazione
+    // "Ritira": torna una foglia normale del committente, senza avvisi (es. delega fatta per
+    // sbaglio). Dopo: "Annulla", solo se non chiusa e senza un completamento in attesa (lì si
+    // decide con Conferma/Rifiuta) — l'esecutore viene avvisato e il task resta a lui
+    const isCommittente = delegatedInternally && node.committente_user_id === state.currentUser?.id;
+    const banana = node.ticket_owner_id != null;
+    cancelDelegationMode = null;
+    if (isCommittente && node.delegation_status !== "accettata") {
+      cancelDelegationMode = "withdraw";
+      cancelDelegationBtn.textContent = banana ? "Ritira banana" : "Ritira delega";
+      annullaDelegaHint.textContent = "Delegato per sbaglio? Finché non è accettata puoi ritirarla: "
+        + "il task torna una tua attività normale, senza avvisi.";
+    } else if (isCommittente && !node.completion_pending && node.label !== "CHIUSO") {
+      cancelDelegationMode = "cancel";
+      cancelDelegationBtn.textContent = banana ? "Annulla banana" : "Annulla delega";
+      annullaDelegaHint.textContent = "Il lavoro non serve più? Annullando, l'esecutore viene "
+        + "avvisato e il task resta a lui come attività personale.";
     }
+    if (cancelDelegationMode) annullaDelegaWrapper.classList.remove("hidden");
     return;
   }
 
@@ -383,6 +391,9 @@ async function delegateFromModal(asTicket) {
     return;
   }
   try {
+    // Delega vale anche come Salva: le modifiche fatte nel form (titolo, date, descrizione...)
+    // partono con la delega, senza dover premere prima Salva
+    await updateTask(editingId, buildPayload());
     await delegateTask(editingId, {
       executor_username: executorUsername, external_name: externalName, as_ticket: asTicket,
     });
@@ -437,6 +448,21 @@ declineDelegationBtn.addEventListener("click", async () => {
 
 cancelDelegationBtn.addEventListener("click", async () => {
   if (editingId === null) return;
+  if (cancelDelegationMode === "withdraw") {
+    const ok = await showConfirmDialog(
+      "La delega non è ancora stata accettata: il task torna una tua attività normale, al suo "
+      + "posto, e scompare a chi l'aveva ricevuto. Confermi?"
+    );
+    if (!ok) return;
+    try {
+      await withdrawDelegation(editingId);
+      closeModal();
+      afterSaveCallback();
+    } catch (err) {
+      alert(err.message);
+    }
+    return;
+  }
   const ok = await showConfirmDialog(
     "L'esecutore verrà avvisato che il lavoro non è più necessario. Il task sparirà dal tuo "
     + "albero e resterà a lui come attività personale. Confermi?"
@@ -920,7 +946,8 @@ function closeModal() {
   form.reset();
 }
 
-async function submitForm() {
+// il payload del Salva, usato anche da Delega (che salva prima le modifiche del form)
+function buildPayload() {
   const payload = {
     title: fieldTitle.value.trim(),
     description: fieldDescription.value.trim() || null,
@@ -964,6 +991,11 @@ async function submitForm() {
   if (!fieldBranchCloseRow.classList.contains("hidden")) {
     payload.branch_closed_status = fieldBranchLabel.value === "CHIUSO" ? Number(fieldBranchStatus.value) : null;
   }
+  return payload;
+}
+
+async function submitForm() {
+  const payload = buildPayload();
 
   if (mode === "create-ticket") {
     // niente delega esterna per un ticket, vedi applyAssegnazioneTicketCreateMode

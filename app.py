@@ -2051,6 +2051,34 @@ def decline_delegation(task_id):
     return {"status": "ok"}
 
 
+@app.route("/tasks/<int:task_id>/withdraw-delegation", methods=["POST"])
+def withdraw_delegation(task_id):
+    """Il committente ritira una delega (banana o normale) non ancora accettata, ad esempio
+    fatta per sbaglio: il task torna una sua foglia normale, al suo posto, con le modifiche
+    fatte nel frattempo. Nessun avviso all'esecutore (non l'aveva ancora presa in carico).
+    Una banana senza posto nell'albero del committente (solitaria, parent_id NULL) resta una
+    banana non assegnata, ridelegabile dalla vista Banane — come dopo un rifiuto."""
+    task = get_task(task_id)
+    if task is None or task["committente_user_id"] != current_user_id():
+        return {"error": "Task non trovato"}, 404
+    if task["delegation_status"] != DELEGATION_IN_ATTESA:
+        return {"error": "La delega è già stata accettata: usa Annulla delega"}, 409
+    if task["children_count"] > 0:
+        return {"error": "L'esecutore ha già aggiunto delle sotto-attività: non si può ritirare"}, 409
+    ticket_owner_id = task["ticket_owner_id"] if task["parent_id"] is None else None
+    execute_db(
+        """
+        UPDATE tasks SET
+            owner_id = ?, committente_user_id = NULL, executor_user_id = NULL,
+            delegation_status = NULL, delegation_notice = NULL, executor_parent_id = NULL,
+            ticket_owner_id = ?
+        WHERE id = ?
+        """,
+        (current_user_id(), ticket_owner_id, task_id),
+    )
+    return {"status": "ok"}
+
+
 @app.route("/tasks/<int:task_id>/cancel-delegation", methods=["POST"])
 def cancel_delegation(task_id):
     """Il committente annulla una delega già accettata (banana o delega normale): il lavoro
@@ -2063,7 +2091,7 @@ def cancel_delegation(task_id):
     if task is None or task["committente_user_id"] != current_user_id():
         return {"error": "Task non trovato"}, 404
     if task["delegation_status"] != DELEGATION_ACCETTATA:
-        return {"error": "La delega non è ancora stata accettata: puoi semplicemente eliminare il task"}, 409
+        return {"error": "La delega non è ancora stata accettata: usa Ritira delega"}, 409
     if task["completion_pending"]:
         return {"error": "Il completamento aspetta la tua conferma: confermalo o rifiutalo"}, 409
     if task["label"] == "CHIUSO":
