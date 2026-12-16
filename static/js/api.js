@@ -61,6 +61,10 @@ export function deleteTask(id) {
   return fetch(`/tasks/${id}`, { method: "DELETE" }).then(handle);
 }
 
+export function addDependency(taskId, depId) {
+  return postJson(`/tasks/${taskId}/dependencies`, "POST", { depends_on_id: depId });
+}
+
 export function removeDependency(taskId, depId) {
   return fetch(`/tasks/${taskId}/dependencies/${depId}`, { method: "DELETE" }).then(handle);
 }

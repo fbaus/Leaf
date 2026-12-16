@@ -277,6 +277,10 @@
             <div class="form-field-label-row">
               <label>Dipendenze</label>
               <button type="button" id="dependencies-picker-btn">+</button>
+              <!-- per il committente di una foglia delegata: il fieldset è disabilitato e
+                   spegnerebbe un <button>, uno <span> resta cliccabile (vedi modal.js) -->
+              <span id="dependencies-picker-remote" class="hidden" role="button" tabindex="0"
+                    title="Fai aspettare a questo task un altro dei tuoi task">+</span>
             </div>
             <div id="dependencies-summary">Nessuna</div>
           </div>

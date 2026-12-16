@@ -1,7 +1,7 @@
 import {
   createTask, updateTask, setFocus, recomputeRollup,
   fetchUsers, delegateTask, acceptDelegation, acceptDelegationAsTicket, declineDelegation,
-  cancelDelegation, withdrawDelegation, ackCancelNotice, removeDependency, ackDelegationNotice, ackEscalation, confirmCompletion, rejectCompletion,
+  cancelDelegation, withdrawDelegation, ackCancelNotice, removeDependency, addDependency, ackDelegationNotice, ackEscalation, confirmCompletion, rejectCompletion,
 } from "./api.js";
 import {
   STATUS_META, CLOSED_STATUSES, BRANCH_CLOSED_STATUSES, isLeaf, buildTree,
@@ -69,6 +69,7 @@ const cancelNoticeWrapper = document.getElementById("field-cancel-notice");
 const cancelNoticeText = document.getElementById("field-cancel-notice-text");
 const dependenciesSummary = document.getElementById("dependencies-summary");
 const dependenciesPickerBtn = document.getElementById("dependencies-picker-btn");
+const dependenciesPickerRemote = document.getElementById("dependencies-picker-remote");
 const fieldFocusWrapper = document.getElementById("field-focus-wrapper");
 const fieldFocus = document.getElementById("field-focus");
 const fieldBranchCloseRow = document.getElementById("field-branch-close-row");
@@ -98,6 +99,7 @@ let externalDependencies = new Map();
 // selezione e vale al Salva (come il picker); "remote" = il committente di una foglia
 // delegata, per cui il form è in sola lettura: la toglie subito sul server; null = nessuno
 let dependencyRemoveMode = null;
+let pickerSnapshotIds = new Set(); // selezione all'apertura del picker, per Annulla e "remote"
 let editingIsLeaf = true; // un nodo nuovo è sempre una foglia
 let cancelDelegationMode = null; // "withdraw" (in attesa) o "cancel" (accettata), vedi applyAssegnazioneSection
 
@@ -657,6 +659,7 @@ function renderPickerTree() {
 }
 
 function openDependencyPicker() {
+  pickerSnapshotIds = new Set(selectedDependencyIds);
   currentPickerExcludedIds = new Set(
     editingId === null ? [] : [editingId, ...getDescendantIds(editingId), ...getAncestorIds(editingId)]
   );
@@ -669,13 +672,34 @@ function openDependencyPicker() {
 }
 
 dependenciesPickerBtn.addEventListener("click", openDependencyPicker);
-pickerConfirmBtn.addEventListener("click", () => {
+dependenciesPickerRemote.addEventListener("click", openDependencyPicker);
+dependenciesPickerRemote.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    openDependencyPicker();
+  }
+});
+pickerConfirmBtn.addEventListener("click", async () => {
   pickerOverlay.classList.add("hidden");
+  if (dependencyRemoveMode === "remote") {
+    // committente: il form non si salva, le differenze vanno subito sul server
+    const added = [...selectedDependencyIds].filter((id) => !pickerSnapshotIds.has(id));
+    const removed = [...pickerSnapshotIds].filter((id) => !selectedDependencyIds.has(id));
+    try {
+      for (const id of added) await addDependency(editingId, id);
+      for (const id of removed) await removeDependency(editingId, id);
+    } catch (err) {
+      alert(err.message);
+      selectedDependencyIds = new Set(pickerSnapshotIds);
+    }
+    afterSaveCallback();
+  }
   updateDependenciesSummary();
   applyOpenTaskRules();
 });
 pickerCancelBtn.addEventListener("click", () => {
   pickerOverlay.classList.add("hidden");
+  selectedDependencyIds = new Set(pickerSnapshotIds);
 });
 
 // ---------------------------------------------------------------------------
@@ -710,6 +734,8 @@ export function openCreateModal(parentId) {
   selectedDependencyIds = new Set();
   externalDependencies = new Map();
   dependencyRemoveMode = "local";
+  dependenciesPickerBtn.classList.remove("hidden");
+  dependenciesPickerRemote.classList.add("hidden");
 
   titleEl.textContent = parentId === null ? "Nuovo progetto" : "Nuova sotto-attività";
   form.reset();
@@ -752,6 +778,8 @@ export function openCreateTicketModal(parentId = null) {
   selectedDependencyIds = new Set();
   externalDependencies = new Map();
   dependencyRemoveMode = "local";
+  dependenciesPickerBtn.classList.remove("hidden");
+  dependenciesPickerRemote.classList.add("hidden");
 
   titleEl.textContent = "Lancia una banana";
   form.reset();
@@ -967,6 +995,10 @@ export async function openEditModal(node) {
   dependencyRemoveMode = isOwner
     ? "local"
     : fresh.committente_user_id === state.currentUser?.id ? "remote" : null;
+  // aggiungere: il committente solo su una foglia delegata ancora aperta (add_dependency)
+  const canAddRemote = dependencyRemoveMode === "remote" && isLeaf(fresh) && fresh.label === "APERTO";
+  dependenciesPickerRemote.classList.toggle("hidden", !canAddRemote);
+  dependenciesPickerBtn.classList.toggle("hidden", dependencyRemoveMode === "remote");
 
   titleEl.textContent = "Configura nodo";
   fieldTitle.value = fresh.title || "";

@@ -839,10 +839,13 @@ def validate_dependencies(task_id, dependency_ids):
     if task_id is not None and task_id in dependency_ids:
         raise ValueError("Un task non può dipendere da se stesso")
 
+    # target ammessi: i propri task e quelli che si sono delegati (il committente può far
+    # aspettare a un suo task il lavoro delegato, anche se ora l'owner è l'esecutore)
     existing_ids = {
         r["id"] for r in query_db(
-            f"SELECT id FROM tasks WHERE owner_id = ? AND id IN ({','.join('?' * len(dependency_ids))})",
-            [current_user_id(), *dependency_ids],
+            f"SELECT id FROM tasks WHERE (owner_id = ? OR committente_user_id = ?) "
+            f"AND id IN ({','.join('?' * len(dependency_ids))})",
+            [current_user_id(), current_user_id(), *dependency_ids],
         )
     }
     # una dipendenza già presente resta ammessa anche se il target non è (più) dell'utente:
@@ -2079,6 +2082,33 @@ def decline_delegation(task_id):
     # una banana agganciata che l'esecutore aveva sistemato nel proprio albero ne esce
     after_child_removed(task["executor_parent_id"])
     return {"status": "ok"}
+
+
+@app.route("/tasks/<int:task_id>/dependencies", methods=["POST"])
+def add_dependency(task_id):
+    """Aggiunge una sola dipendenza. Serve al committente di una foglia delegata (form in
+    sola lettura per lui): può farle aspettare un suo task senza ritirare la delega. Stesse
+    regole del Salva (validate_dependencies: target propri o delegati da sé, niente cicli né
+    antenati), solo su una foglia APERTA."""
+    task = get_task(task_id)
+    me = current_user_id()
+    if task is None or me not in (task["owner_id"], task["committente_user_id"]):
+        return {"error": "Task non trovato"}, 404
+    if task["children_count"] > 0 or task["label"] != "APERTO":
+        return {"error": "Si possono aggiungere dipendenze solo a una foglia aperta"}, 409
+    try:
+        dep_id = int((request.get_json() or {}).get("depends_on_id"))
+    except (TypeError, ValueError):
+        return {"error": "depends_on_id mancante"}, 400
+    current = get_dependency_ids(task_id)
+    if dep_id in current:
+        return {"status": "ok"}
+    try:
+        validate_dependencies(task_id, current + [dep_id])
+    except ValueError as e:
+        return {"error": str(e)}, 400
+    execute_db("INSERT INTO task_dependencies (task_id, depends_on_id) VALUES (?, ?)", (task_id, dep_id))
+    return {"status": "ok"}, 201
 
 
 @app.route("/tasks/<int:task_id>/dependencies/<int:dep_id>", methods=["DELETE"])

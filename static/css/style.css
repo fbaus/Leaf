@@ -1331,7 +1331,8 @@ td.leaf-title-cell:hover {
 
 /* "Dipendenze" e il bottone "+" sullo stesso rigo dell'etichetta, allineati con
    justify-content:space-between (vedi .form-field-label-row) */
-#dependencies-picker-btn {
+#dependencies-picker-btn,
+#dependencies-picker-remote {
   padding: 2px 9px;
   border: 1px solid var(--color-border);
   border-radius: 4px;
