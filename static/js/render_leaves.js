@@ -7,7 +7,6 @@ import {
   byId,
   rootTitle,
   rootProjectCode,
-  truncate,
   STATUS_META,
   STATUS_GROUPS,
   matchesStatusGroup,
@@ -130,21 +129,74 @@ function renderFilterBar(mainPanel) {
     : "";
 }
 
-// percentuali (sommano a 100):
-// progetto, titolo, status, assegnato, descrizione, esecuzione, deadline
-const COLUMN_WIDTHS = [13, 22, 6, 8, 31, 10, 10];
-// stessa somma, con una colonna "Owner" in più (solo vista di supervisione del superuser —
-// vedi showOwnerColumn sotto): tolto lo spazio quasi tutto a descrizione
-const COLUMN_WIDTHS_WITH_OWNER = [13, 22, 6, 8, 23, 10, 10, 8];
+// Larghezze delle colonne: nessuna cella va mai a capo (righe tutte della stessa altezza,
+// anche su uno schermo piccolo). Le colonne "corte" (progetto, status, assegnato, date,
+// owner) prendono sempre la larghezza del loro contenuto più lungo, senza troncare; lo
+// spazio che resta va a Titolo e Descrizione, e se non basta si tronca con "…" prima la
+// Descrizione (fino a DESC_MIN_PX), poi il Titolo (fino a TITLE_MIN_PX); sotto anche a
+// quello la tabella scorre in orizzontale. Le larghezze naturali si misurano su tutte le
+// foglie del gruppo di stato attivo, comprese quelle escluse dal filtro Progetti (righe
+// "di misura", tolte subito dopo): cambiare i progetti selezionati non sposta le colonne.
+const TITLE_COL = 1;
+const DESC_COL = 4;
+const TITLE_MIN_PX = 140;
+const DESC_MIN_PX = 80;
 
-function renderColgroup(table, showOwnerColumn) {
+function fitColumns(table, mainPanel, visibleRowCount) {
+  const headerCells = [...table.tHead.rows[0].children];
+  table.querySelector("colgroup")?.remove();
+  table.style.tableLayout = "auto";
+  table.style.width = "max-content";
+  const natural = headerCells.map((th) => Math.ceil(th.getBoundingClientRect().width));
+  // le righe di misura servivano solo qui: via prima di leggere lo spazio disponibile (la
+  // loro presenza può aggiungere la barra di scorrimento verticale) e prima del calendario,
+  // che allinea le sue barre riga per riga sulle foglie visibili
+  [...table.tBodies[0].rows].slice(visibleRowCount).forEach((tr) => tr.remove());
+
+  const available = mainPanel.clientWidth;
+  const fixedTotal = natural.reduce((sum, w, i) => (i === TITLE_COL || i === DESC_COL ? sum : sum + w), 0);
+  const rest = available - fixedTotal;
+  const titleNeed = natural[TITLE_COL];
+  let title;
+  let desc;
+  if (rest >= titleNeed + DESC_MIN_PX) {
+    // il titolo sta intero; alla descrizione tutto il resto (anche più del necessario: la
+    // tabella occupa sempre l'intera larghezza del pannello)
+    title = titleNeed;
+    desc = rest - titleNeed;
+  } else {
+    desc = DESC_MIN_PX;
+    title = Math.max(rest - DESC_MIN_PX, TITLE_MIN_PX);
+  }
+  const widths = natural.map((w, i) => (i === TITLE_COL ? title : i === DESC_COL ? desc : w));
+
   const colgroup = document.createElement("colgroup");
-  (showOwnerColumn ? COLUMN_WIDTHS_WITH_OWNER : COLUMN_WIDTHS).forEach((width) => {
+  widths.forEach((w) => {
     const col = document.createElement("col");
-    col.style.width = `${width}%`;
+    col.style.width = `${w}px`;
     colgroup.appendChild(col);
   });
-  table.appendChild(colgroup);
+  table.insertBefore(colgroup, table.firstChild);
+  table.style.tableLayout = "fixed";
+  table.style.width = `${widths.reduce((a, b) => a + b, 0)}px`;
+}
+
+// ridimensionare la finestra (o il pannello laterale) cambia lo spazio disponibile: si
+// ridisegna la vista, che ricalcola le colonne (e riallinea il calendario, se aperto)
+let resizeObserver = null;
+let observedWidth = null;
+let resizeTimer = null;
+function watchPanelWidth(mainPanel) {
+  observedWidth = mainPanel.clientWidth;
+  if (resizeObserver) return;
+  resizeObserver = new ResizeObserver(() => {
+    if (state.currentView !== "foglie" || mainPanel.clientWidth === observedWidth) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (state.currentView === "foglie" && mainPanel.clientWidth !== observedWidth) rerender();
+    }, 150);
+  });
+  resizeObserver.observe(mainPanel);
 }
 
 function renderTable(mainPanel, tasksById) {
@@ -154,6 +206,7 @@ function renderTable(mainPanel, tasksById) {
   // ramo non viene riaperto (vedi hidden_in_foglie in app.py)
   leaves = leaves.filter((n) => !n.hidden_in_foglie);
   leaves = leaves.filter((n) => matchesStatusGroup(n, state.leafFilters.statusGroup));
+  const leavesForMeasure = leaves;
   // una banana solitaria di cui SONO COMMITTENTE non ha un progetto radice mio: segue la voce
   // "🍌 BANANE" del filtro Progetti. Per l'esecutore che l'ha ricevuta, invece, è un nodo
   // vero e proprio nel suo albero e segue il progetto in cui sta, come chiunque altro
@@ -163,13 +216,14 @@ function renderTable(mainPanel, tasksById) {
       : isRootIncluded(rootIdOf(n, tasksById))
   );
   leaves = applyFrozenOrder(leaves, tasksById);
+  const visibleIds = new Set(leaves.map((n) => n.id));
+  const measureOnly = leavesForMeasure.filter((n) => !visibleIds.has(n.id));
 
   const childrenByParent = childrenIndex(state.tasks);
   const showOwnerColumn = state.viewAllUsers && !!state.currentUser?.is_superuser;
 
   const table = document.createElement("table");
-  table.className = "leaves-table";
-  renderColgroup(table, showOwnerColumn);
+  table.className = "leaves-table leaves-table-fit";
 
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
@@ -192,7 +246,7 @@ function renderTable(mainPanel, tasksById) {
   table.appendChild(thead);
 
   const tbody = document.createElement("tbody");
-  leaves.forEach((node) => {
+  [...leaves, ...measureOnly].forEach((node) => {
     const isOwner = node.owner_id === state.currentUser?.id;
     const tr = document.createElement("tr");
     tr.dataset.taskId = node.id;
@@ -357,7 +411,9 @@ function renderTable(mainPanel, tasksById) {
     tr.appendChild(tdAssegnato);
 
     const tdDesc = document.createElement("td");
-    tdDesc.textContent = truncate(node.description, 60);
+    // testo intero: lo tronca la larghezza della colonna (ellissi CSS), il tooltip lo mostra
+    tdDesc.textContent = node.description || "";
+    if (node.description) tdDesc.title = node.description;
     tr.appendChild(tdDesc);
 
     const tdExecutionDate = document.createElement("td");
@@ -383,6 +439,8 @@ function renderTable(mainPanel, tasksById) {
   });
   table.appendChild(tbody);
   mainPanel.appendChild(table);
+  fitColumns(table, mainPanel, leaves.length);
+  watchPanelWidth(mainPanel);
   return leaves;
 }
 

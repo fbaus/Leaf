@@ -475,6 +475,35 @@ td.leaf-title-cell:hover {
   text-decoration: underline;
 }
 
+/* FOGLIE: nessuna cella va a capo, il testo in eccesso finisce con "…" — le larghezze delle
+   colonne le decide fitColumns() in render_leaves.js (prima si accorcia la Descrizione, poi
+   il Titolo; le altre colonne mai) */
+.leaves-table-fit th,
+.leaves-table-fit td {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* altezza di riga fissa: un'emoji nello Status (⏰, ⛔...) o un badge accanto al titolo è un
+   po' più alta del testo e allungava di qualche pixel solo alcune righe */
+.leaves-table-fit td {
+  height: 20px;
+  line-height: 20px;
+}
+
+/* i badge in linea (es. "........" data superata, font più piccolo) allineati in alto invece
+   che sulla linea di base: con l'allineamento di base allungavano la riga di 1-2px */
+.leaves-table-fit td span {
+  vertical-align: top;
+}
+
+/* il bottone 🔗 delle dipendenze e il titolo evidenziato dall'avviso di delega sono alti
+   21-22px: il contenitore resta a 20px (centrati, sbordano di un pixel nel padding) */
+.leaves-table-fit .leaf-title-row {
+  height: 20px;
+}
+
 .leaves-table tr.row-dep-highlight td {
   background: #FFFFD1;
 }
