@@ -30,7 +30,7 @@ CREATE TABLE tasks (
   parent_id       INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
   owner_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   title           TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 60),
-  description     TEXT CHECK (description IS NULL OR length(description) <= 300),
+  description     TEXT CHECK (description IS NULL OR length(description) <= 1000),
   deadline        TEXT,
   status          INTEGER CHECK (status IS NULL OR status BETWEEN 1 AND 10),
   label           TEXT CHECK (label IS NULL OR label IN ('APERTO', 'CHIUSO')),

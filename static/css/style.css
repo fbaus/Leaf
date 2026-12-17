@@ -1789,6 +1789,19 @@ td.leaf-title-cell:hover {
   resize: vertical;
 }
 
+/* contatore caratteri sotto la Descrizione: rosso (fisso, leggibile in entrambi i temi
+   come #login-error) quando il limite è raggiunto o un incolla è stato tagliato */
+.char-counter {
+  font-size: 11px;
+  color: var(--color-text-faint);
+  text-align: right;
+}
+
+.char-counter.char-counter--full {
+  color: #c62828;
+  font-weight: 600;
+}
+
 .project-code-inputs {
   display: inline-flex;
   align-items: center;

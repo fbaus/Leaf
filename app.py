@@ -308,8 +308,8 @@ def validate_minutes(value, field_name):
 def validate_description(description):
     if description is None:
         return None
-    if len(description) > 300:
-        raise ValueError("Descrizione troppo lunga (max 300 caratteri)")
+    if len(description) > 1000:
+        raise ValueError("Descrizione troppo lunga (max 1000 caratteri)")
     return description
 
 

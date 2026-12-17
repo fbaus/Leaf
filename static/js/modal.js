@@ -16,6 +16,7 @@ const form = document.getElementById("node-form");
 const titleEl = document.getElementById("modal-title");
 const fieldTitle = document.getElementById("field-title");
 const fieldDescription = document.getElementById("field-description");
+const fieldDescriptionCounter = document.getElementById("field-description-counter");
 const fieldDeadline = document.getElementById("field-deadline");
 const fieldDeadlineLabel = document.getElementById("field-deadline-label");
 const fieldExecutionDate = document.getElementById("field-execution-date");
@@ -706,8 +707,40 @@ pickerCancelBtn.addEventListener("click", () => {
 // Apertura / chiusura / submit
 // ---------------------------------------------------------------------------
 
+// contatore della Descrizione: il maxlength del <textarea> blocca la digitazione e taglia
+// un incolla senza dire nulla, che sembrava un campo bloccato. pastedTruncated resta vero
+// finché il testo non scende sotto il limite (o si riapre il modale)
+let descriptionPasteTruncated = false;
+
+function updateDescriptionCounter() {
+  const max = fieldDescription.maxLength;
+  const len = fieldDescription.value.length;
+  if (len < max) descriptionPasteTruncated = false;
+  let text = `${len}/${max}`;
+  if (descriptionPasteTruncated) text += " — testo incollato tagliato al limite";
+  else if (len >= max) text += " — limite raggiunto";
+  fieldDescriptionCounter.textContent = text;
+  fieldDescriptionCounter.classList.toggle("char-counter--full", len >= max);
+}
+
+function resetDescriptionCounter() {
+  descriptionPasteTruncated = false;
+  updateDescriptionCounter();
+}
+
 export function initModal(onSaved) {
   afterSaveCallback = onSaved;
+
+  fieldDescription.addEventListener("input", updateDescriptionCounter);
+  fieldDescription.addEventListener("paste", (e) => {
+    const pasted = e.clipboardData?.getData("text") ?? "";
+    // il browser normalizza i \r\n incollati in \n: contare come lui
+    const pastedLen = pasted.replace(/\r\n?/g, "\n").length;
+    const selected = fieldDescription.selectionEnd - fieldDescription.selectionStart;
+    const room = fieldDescription.maxLength - (fieldDescription.value.length - selected);
+    descriptionPasteTruncated = pastedLen > room;
+    // l'evento input che segue l'incolla aggiorna il testo del contatore
+  });
 
   cancelBtn.addEventListener("click", closeModal);
   // chiude solo se sia il mousedown che il click sono partiti sullo sfondo:
@@ -756,6 +789,7 @@ export function openCreateModal(parentId) {
   fieldCaricoLavoro.textContent = "(calcolato al salvataggio)";
   updateProjectCodeVisibility(null, parentId === null);
   applyCompletionLock(false); // un nodo nuovo non può essere in questo stato
+  resetDescriptionCounter();
   checklistWrapper.classList.add("hidden"); // serve un nodo già esistente
   fieldFocusWrapper.classList.add("hidden"); // idem: il focus si attiva solo su un nodo esistente
   fieldBranchCloseRow.classList.add("hidden"); // idem: serve un ramo già esistente con figli
@@ -801,6 +835,7 @@ export function openCreateTicketModal(parentId = null) {
   // ticket_project_code in app.py): riga sempre nascosta, a differenza di "+ Progetto"
   updateProjectCodeVisibility(null, false);
   applyCompletionLock(false);
+  resetDescriptionCounter();
   checklistWrapper.classList.add("hidden");
   fieldFocusWrapper.classList.add("hidden");
   fieldBranchCloseRow.classList.add("hidden");
@@ -1003,6 +1038,7 @@ export async function openEditModal(node) {
   titleEl.textContent = "Configura nodo";
   fieldTitle.value = fresh.title || "";
   fieldDescription.value = fresh.description || "";
+  resetDescriptionCounter();
   fieldDeadline.value = fresh.deadline || "";
   fieldExecutionDate.value = fresh.execution_date || "";
   updateDependenciesSummary();

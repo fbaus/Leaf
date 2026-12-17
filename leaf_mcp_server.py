@@ -688,7 +688,7 @@ TOOLS = {
             "properties": {
                 "task_id": {"type": "integer", "description": "ID del task da modificare."},
                 "title": {"type": "string", "description": "Nuovo titolo (max 60 caratteri)."},
-                "description": {"type": ["string", "null"], "description": "Nuova descrizione (max 300 caratteri); null per svuotarla."},
+                "description": {"type": ["string", "null"], "description": "Nuova descrizione (max 1000 caratteri); null per svuotarla."},
                 "execution_date": {"type": ["string", "null"], "description": "Data di esecuzione EX (solo foglie); null per toglierla."},
                 "deadline": {"type": ["string", "null"], "description": "Scadenza DL (solo foglie); null per toglierla."},
                 "estimated_days": {"type": ["number", "null"], "description": "Tempo stimato in giorni (solo foglie); null per toglierlo."},
