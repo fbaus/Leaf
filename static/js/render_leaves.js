@@ -23,7 +23,7 @@ import {
 } from "./utils.js";
 import { setFocus } from "./api.js";
 import { openEditModal } from "./modal.js";
-import { jumpToTree } from "./navigate.js";
+import { jumpToTree, jumpToTicket } from "./navigate.js";
 import { toggleDependencyHighlight } from "./deps_highlight.js";
 import { renderCalendarOverlay, CHART_ROW_HEIGHT, isWorkloadChartVisible } from "./render_calendar.js";
 import { showContextMenu } from "./context_menu.js";
@@ -44,6 +44,11 @@ function getRootNodes(tasks) {
 function isRootIncluded(rootId) {
   return state.leafFilters.rootIds === null || state.leafFilters.rootIds.has(rootId);
 }
+
+// voce "🍌 BANANE" del filtro Progetti: raggruppa le banane solitarie di cui sono committente
+// (non hanno un progetto radice mio da selezionare). Vive nello stesso state.leafFilters.rootIds
+// dei progetti, come chiave non numerica
+const BANANE_FILTER_KEY = "BANANE";
 
 // ordine "congelato" delle righe (elenco di id), per non far saltare di posizione una riga
 // quando si posticipa/anticipa una data dal calendario: un salvataggio dal calendario
@@ -149,13 +154,13 @@ function renderTable(mainPanel, tasksById) {
   // ramo non viene riaperto (vedi hidden_in_foglie in app.py)
   leaves = leaves.filter((n) => !n.hidden_in_foglie);
   leaves = leaves.filter((n) => matchesStatusGroup(n, state.leafFilters.statusGroup));
-  // una banana di cui SONO COMMITTENTE non compare mai nel filtro "Progetti" (getRootNodes la
-  // esclude, non è un progetto selezionabile per me) — quindi non può nemmeno essere esclusa
-  // da esso, altrimenti sparirebbe dalla tabella non appena deseleziono anche un solo
-  // progetto. Per l'esecutore che l'ha ricevuta, invece, rispetta il filtro come chiunque
-  // altro — è un nodo vero e proprio nel suo albero, dentro un progetto vero e selezionabile
+  // una banana solitaria di cui SONO COMMITTENTE non ha un progetto radice mio: segue la voce
+  // "🍌 BANANE" del filtro Progetti. Per l'esecutore che l'ha ricevuta, invece, è un nodo
+  // vero e proprio nel suo albero e segue il progetto in cui sta, come chiunque altro
   leaves = leaves.filter(
-    (n) => isSolitaryTicketOfMine(n, state.currentUser?.id, tasksById) || isRootIncluded(rootIdOf(n, tasksById))
+    (n) => isSolitaryTicketOfMine(n, state.currentUser?.id, tasksById)
+      ? isRootIncluded(BANANE_FILTER_KEY)
+      : isRootIncluded(rootIdOf(n, tasksById))
   );
   leaves = applyFrozenOrder(leaves, tasksById);
 
@@ -237,8 +242,13 @@ function renderTable(mainPanel, tasksById) {
       titleText.classList.add(`delegation-notice-${node.delegation_notice}`);
     }
     titleText.textContent = node.title;
-    titleText.title = "Vai nell'albero";
-    titleText.onclick = () => jumpToTree(node.id);
+    if (isSolitaryTicketOfMine(node, state.currentUser?.id, tasksById)) {
+      titleText.title = "Vai nella vista Banane";
+      titleText.onclick = () => jumpToTicket(node.id);
+    } else {
+      titleText.title = "Vai nell'albero";
+      titleText.onclick = () => jumpToTree(node.id);
+    }
 
     // 🍌 permanente (a differenza di 🤝 qui sotto): distingue una banana da una delega interna
     // nata da una foglia già del committente — stessa condizione di render_tree.js. A sinistra
@@ -433,22 +443,24 @@ function renderChecklist(sidePanel) {
   codeActions.appendChild(withoutCodeBtn);
   box.appendChild(codeActions);
 
-  getRootNodes(state.tasks).forEach((root) => {
+  const entries = getRootNodes(state.tasks).map((root) => ({ key: root.id, label: root.title }));
+  entries.push({ key: BANANE_FILTER_KEY, label: "🍌 BANANE" });
+  entries.forEach(({ key, label: text }) => {
     const label = document.createElement("label");
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
-    checkbox.checked = isRootIncluded(root.id);
+    checkbox.checked = isRootIncluded(key);
     checkbox.onchange = () => {
       if (state.leafFilters.rootIds === null) {
-        state.leafFilters.rootIds = new Set(getRootNodes(state.tasks).map((t) => t.id));
+        state.leafFilters.rootIds = new Set(entries.map((e) => e.key));
       }
-      if (checkbox.checked) state.leafFilters.rootIds.add(root.id);
-      else state.leafFilters.rootIds.delete(root.id);
+      if (checkbox.checked) state.leafFilters.rootIds.add(key);
+      else state.leafFilters.rootIds.delete(key);
       state.leafFilters.frozenOrder = null;
       rerender();
     };
     label.appendChild(checkbox);
-    label.appendChild(document.createTextNode(" " + root.title));
+    label.appendChild(document.createTextNode(" " + text));
     box.appendChild(label);
   });
 

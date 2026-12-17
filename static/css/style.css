@@ -285,6 +285,7 @@ li {
    colore del testo "ambiente" (var(--color-text)) diventerebbe quasi bianco e sparirebbe
    su questi stessi sfondi chiari: qui il colore va fissato esplicitamente, non a variabile */
 .tree-row.highlight,
+.leaves-table tr.highlight td,
 .tree-row.row-escalation,
 .tree-row.row-expired,
 .leaf-title-cell.row-expired,
@@ -292,7 +293,8 @@ li {
   color: #1a1a1a;
 }
 
-.tree-row.highlight {
+.tree-row.highlight,
+.leaves-table tr.highlight td {
   background: #fff3b0;
 }
 

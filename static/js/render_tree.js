@@ -525,19 +525,26 @@ function renderUserRootRow(tree, childrenUl) {
 }
 
 // doppio clic su una riga (titolo o spazio vuoto, non i bottoni/badge) → Configurazione.
-// Non un listener "dblclick": il primo clic sul titolo seleziona le note e fa un rerender,
-// quindi il secondo cade su un elemento nuovo e il browser non emette affatto dblclick. Si
-// usa il secondo click (e.detail === 2), delegato sul container persistente. Il primo clic
-// resta innocuo (seleziona le note di quello stesso nodo), nessun conflitto con le altre azioni.
+// Né "dblclick" né e.detail: il primo clic sul titolo seleziona le note e ridisegna l'albero,
+// quindi il secondo cade su un elemento nuovo e il browser non emette dblclick e (in alcuni
+// browser) riparte da detail = 1 — servivano tre clic. Il doppio clic lo riconosciamo noi:
+// due clic sullo stesso nodo entro DOUBLE_CLICK_MS, delegati sul container persistente. Il
+// primo clic resta innocuo (seleziona le note di quello stesso nodo).
+const DOUBLE_CLICK_MS = 500;
+let lastRowClick = { nodeId: null, at: 0 };
+
 function ensureDoubleClickConfig(container) {
   if (container.dataset.dblclickReady) return;
   container.dataset.dblclickReady = "true";
   container.addEventListener("click", (e) => {
-    if (e.detail !== 2) return;
     const row = e.target.closest(".tree-row");
     if (!row || !(e.target === row || e.target.classList.contains("node-title"))) return;
     const li = row.closest("li[data-node-id]");
     if (!li) return; // riga radice dell'utente
+    const now = Date.now();
+    const isDouble = lastRowClick.nodeId === li.dataset.nodeId && now - lastRowClick.at <= DOUBLE_CLICK_MS;
+    lastRowClick = isDouble ? { nodeId: null, at: 0 } : { nodeId: li.dataset.nodeId, at: now };
+    if (!isDouble) return;
     const node = state.tasks.find((t) => String(t.id) === li.dataset.nodeId);
     if (!node) return;
     window.getSelection()?.removeAllRanges(); // il doppio clic seleziona la parola del titolo

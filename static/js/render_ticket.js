@@ -61,6 +61,7 @@ function renderTable(mainPanel, tickets) {
     const isOwner = node.owner_id === state.currentUser?.id;
     const tr = document.createElement("tr");
     tr.dataset.taskId = node.id;
+    if (state.scrollToNodeId === node.id) tr.classList.add("highlight");
     tr.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       const items = [{ label: "Configurazione", onClick: () => openEditModal(node) }];
@@ -168,6 +169,18 @@ function renderTable(mainPanel, tickets) {
     return;
   }
   mainPanel.appendChild(table);
+
+  // arrivo da un'altra vista (jumpToTicket): stessa evidenziazione temporanea dell'Albero
+  if (state.scrollToNodeId) {
+    const el = table.querySelector(`tr[data-task-id="${state.scrollToNodeId}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      const idToClear = state.scrollToNodeId;
+      setTimeout(() => {
+        if (state.scrollToNodeId === idToClear) state.scrollToNodeId = null;
+      }, 2000);
+    }
+  }
 }
 
 export function renderTicket(mainPanel, sidePanel, sideFocus) {
