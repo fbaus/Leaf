@@ -52,6 +52,7 @@ const fieldAssegnazioneInternaControls = document.getElementById("field-assegnaz
 const fieldAssegnatoInterna = document.getElementById("field-assegnato-interna");
 const delegaBtn = document.getElementById("delega-btn");
 const delegaBananaBtn = document.getElementById("delega-banana-btn");
+const ritiraEsternaBtn = document.getElementById("ritira-esterna-btn");
 const fieldAssegnazioneExecutorWrapper = document.getElementById("field-assegnazione-executor-wrapper");
 const fieldAssegnazioneExecutorInfo = document.getElementById("field-assegnazione-executor-info");
 const fieldAssegnazioneExecutorActions = document.getElementById("field-assegnazione-executor-actions");
@@ -315,6 +316,7 @@ function applyAssegnazioneCreateMode() {
   fieldAssegnatoEsternaWrapper.classList.remove("hidden");
   delegaBtn.classList.add("hidden");
   delegaBananaBtn.classList.add("hidden");
+  ritiraEsternaBtn.classList.add("hidden");
   fieldAssegnazioneExecutorWrapper.classList.add("hidden");
   fieldAssegnazioneCommittenteWrapper.classList.add("hidden");
   completamentoConfermaWrapper.classList.add("hidden");
@@ -336,6 +338,7 @@ function applyAssegnazioneTicketCreateMode() {
   populateInternaSelect();
   delegaBtn.classList.add("hidden");
   delegaBananaBtn.classList.add("hidden");
+  ritiraEsternaBtn.classList.add("hidden");
   fieldAssegnazioneExecutorWrapper.classList.add("hidden");
   fieldAssegnazioneCommittenteWrapper.classList.add("hidden");
   completamentoConfermaWrapper.classList.add("hidden");
@@ -426,6 +429,10 @@ function applyAssegnazioneSection(node, isOwner) {
     fieldAssegnato.value = node.assegnato || "";
     fieldAssegnatoInterna.value = "";
     populateInternaSelect();
+    // la delega esterna è solo un promemoria personale ("aspetto un input esterno"), non
+    // un'interazione con un altro utente: si ritira in ogni momento, anche a task chiuso
+    // (il bottone sta fuori dal blocco di applyAssegnazioneRules, che lo disattiverebbe)
+    ritiraEsternaBtn.classList.toggle("hidden", !node.assegnato);
     // i valori dei campi sono appena stati ripopolati: il disabled del bottone Delega
     // (che dipende anche da loro, non solo da EX/DL) va ricalcolato di conseguenza
     applyOpenTaskRules();
@@ -456,6 +463,19 @@ async function delegateFromModal(asTicket) {
 
 delegaBtn.addEventListener("click", () => delegateFromModal(false));
 delegaBananaBtn.addEventListener("click", () => delegateFromModal(true));
+
+ritiraEsternaBtn.addEventListener("click", async () => {
+  if (editingId === null) return;
+  try {
+    // come Delega, vale anche come Salva: le altre modifiche del form non vanno perse
+    await updateTask(editingId, buildPayload());
+    await delegateTask(editingId, { executor_username: null, external_name: null });
+    closeModal();
+    afterSaveCallback();
+  } catch (err) {
+    alert(err.message);
+  }
+});
 
 acceptDelegationBtn.addEventListener("click", async () => {
   if (editingId === null) return;

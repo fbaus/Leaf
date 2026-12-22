@@ -1949,13 +1949,6 @@ def delegate_task(task_id):
     task = require_owned_task(task_id)
     if task is None:
         return {"error": "Task non trovato"}, 404
-    if task["children_count"] > 0:
-        return {"error": "Solo una foglia può essere delegata"}, 409
-    if task["label"] != "APERTO":
-        return {"error": "Solo una foglia APERTA può essere delegata"}, 409
-    if task["deadline"] is None:
-        return {"error": "Serve una deadline già impostata per poter delegare"}, 409
-
     data = request.get_json() or {}
     executor_username = (data.get("executor_username") or "").strip() or None
     external_name = data.get("external_name")
@@ -1963,6 +1956,28 @@ def delegate_task(task_id):
         external_name = validate_assegnato(external_name)
     except ValueError as e:
         return {"error": str(e)}, 400
+
+    if not executor_username and not external_name:
+        # nessuno dei due campi: ritira la delega esterna. Non è una vera interazione con un
+        # altro utente (solo un promemoria "aspetto un input esterno"), quindi si ritira in
+        # ogni momento, qualunque sia lo stato del task (anche chiuso): niente controlli
+        # su label/deadline. Una delega interna attiva invece non si disconnette così — ha i
+        # suoi percorsi (withdraw/cancel lato committente, Rifiuta/Interrompi lato esecutore)
+        if task["executor_user_id"] is not None:
+            return {"error": "Usa Ritira/Annulla delega, una delega interna non si revoca da qui"}, 409
+        execute_db(
+            "UPDATE tasks SET assegnato = NULL, committente_user_id = NULL, executor_user_id = NULL, "
+            "delegation_status = NULL, delegation_notice = NULL WHERE id = ?",
+            (task_id,),
+        )
+        return {"status": "ok"}
+
+    if task["children_count"] > 0:
+        return {"error": "Solo una foglia può essere delegata"}, 409
+    if task["label"] != "APERTO":
+        return {"error": "Solo una foglia APERTA può essere delegata"}, 409
+    if task["deadline"] is None:
+        return {"error": "Serve una deadline già impostata per poter delegare"}, 409
 
     if executor_username and external_name:
         return {"error": "Compila solo uno dei due campi (Interna o Esterna)"}, 400
@@ -1996,26 +2011,14 @@ def delegate_task(task_id):
         execute_transaction(statements)
         return {"status": "ok"}
 
-    if external_name:
-        execute_db(
-            """
-            UPDATE tasks SET
-                assegnato = ?, committente_user_id = NULL, executor_user_id = NULL,
-                delegation_status = NULL, delegation_notice = NULL
-            WHERE id = ?
-            """,
-            (external_name, task_id),
-        )
-        return {"status": "ok"}
-
-    # nessuno dei due campi: revoca la delega esterna esistente. Una delega interna attiva
-    # non può essere disconnessa così — serve passare da Rifiuta/Interrompi delega lato esecutore.
-    if task["executor_user_id"] is not None:
-        return {"error": "Usa Rifiuta/Interrompi delega, non è revocabile direttamente dal committente"}, 409
     execute_db(
-        "UPDATE tasks SET assegnato = NULL, committente_user_id = NULL, executor_user_id = NULL, "
-        "delegation_status = NULL, delegation_notice = NULL WHERE id = ?",
-        (task_id,),
+        """
+        UPDATE tasks SET
+            assegnato = ?, committente_user_id = NULL, executor_user_id = NULL,
+            delegation_status = NULL, delegation_notice = NULL
+        WHERE id = ?
+        """,
+        (external_name, task_id),
     )
     return {"status": "ok"}
 
