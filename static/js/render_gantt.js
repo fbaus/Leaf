@@ -419,6 +419,17 @@ function drawToolbar() {
     toolbarEl.appendChild(btn);
   });
 
+  // stesso bottone del Calendario (render_calendar.js)
+  const todayBtn = document.createElement("button");
+  todayBtn.className = "filter-group-btn";
+  todayBtn.textContent = "🔄️";
+  todayBtn.title = "Torna a oggi e aggiorna i dati";
+  todayBtn.onclick = () => {
+    hasScrolledToToday = false; // il prossimo disegno riparte da oggi
+    reload();
+  };
+  toolbarEl.appendChild(todayBtn);
+
   // espandi/collassa tutto il sottoalbero del nodo radice di questo Gantt (non solo i
   // singoli rami, come il bottone ⊕/⊖ per riga): stessa coppia di azioni già presente
   // sopra l'albero in vista Albero

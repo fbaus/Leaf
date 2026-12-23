@@ -37,8 +37,8 @@ export const CHART_ROW_HEIGHT = 64; // deve combaciare con .calendar-chart-scrol
 // l'unico posto dove questa condizione è scritta, non duplicata fra i due file
 // scroll orizzontale ricordato fra un render e l'altro: l'overlay viene ricreato da zero a
 // ogni render (mainPanel.innerHTML = "" in main.js), quindi senza questo lo scroll tornerebbe
-// sempre su "oggi" — anche solo salvando una data trascinata, o premendo il bottone di
-// aggiornamento ordinamento di Foglie. Variabile di modulo di proposito, non in state.js:
+// sempre su "oggi" — anche solo salvando una data trascinata. Ci riporta apposta il bottone
+// 🔄️, azzerandolo. Variabile di modulo di proposito, non in state.js:
 // stessa idea di frozenOrder in render_leaves.js, un dettaglio di presentazione, non stato
 // applicativo condiviso.
 let savedScrollLeft = null;
@@ -398,22 +398,21 @@ export function renderCalendarOverlay(mainPanel, leaves, opts = {}) {
     toolbar.appendChild(btn);
   });
 
-  // ricalcola l'ordinamento di Foglie (vedi frozenOrder in state.js/render_leaves.js), che
+  // riporta la linea del tempo su oggi e ricarica i dati. In Foglie ricalcola anche
+  // l'ordinamento (vedi frozenOrder in state.js/render_leaves.js), che
   // resta congelato dopo un trascinamento per non far saltare di posizione la riga appena
   // toccata — qui, non nella barra filtri di Foglie, perché è proprio un trascinamento nel
-  // calendario a "congelarlo". Non ha senso in Pianificazione/Carico di lavoro (non usano
-  // l'ordinamento di state.leafFilters), stessa condizione di EX/DL qui sotto
-  if (!hideDateSort) {
-    const refreshBtn = document.createElement("button");
-    refreshBtn.className = "filter-group-btn";
-    refreshBtn.textContent = "🔄️";
-    refreshBtn.title = "Ricalcola l'ordinamento di Foglie (rimasto congelato dopo l'ultimo trascinamento)";
-    refreshBtn.onclick = () => {
-      state.leafFilters.frozenOrder = null;
-      reload();
-    };
-    toolbar.appendChild(refreshBtn);
-  }
+  // calendario a "congelarlo"
+  const refreshBtn = document.createElement("button");
+  refreshBtn.className = "filter-group-btn";
+  refreshBtn.textContent = "🔄️";
+  refreshBtn.title = "Torna a oggi e ricalcola l'ordinamento di Foglie (rimasto congelato dopo l'ultimo trascinamento)";
+  refreshBtn.onclick = () => {
+    savedScrollLeft = null; // il prossimo disegno riparte da oggi
+    state.leafFilters.frozenOrder = null;
+    reload();
+  };
+  toolbar.appendChild(refreshBtn);
 
   // sorting secondario a scelta manuale (in aggiunta al criterio di ordinamento primario
   // della tabella FOGLIE), per data di esecuzione o per deadline, su tutti gli status —

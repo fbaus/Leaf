@@ -2698,6 +2698,15 @@ td.leaf-title-cell:hover {
   overflow: auto;
 }
 
+/* le fasce sopra le barre non hanno la scrollbar verticale, quindi scorrono qualche pixel in
+   meno: senza questo spazio in più in coda, all'estremo destro restano sfasate dalle barre */
+#gantt-timeline-super-header,
+#gantt-timeline-header,
+#gantt-timeline-chart-inner {
+  box-sizing: content-box;
+  padding-right: 24px;
+}
+
 #gantt-timeline-inner {
   position: relative;
 }
