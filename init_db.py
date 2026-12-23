@@ -8,6 +8,7 @@ cursor = conn.cursor()
 cursor.executescript("""
 DROP TABLE IF EXISTS notifications;
 DROP TABLE IF EXISTS mcp_audit_log;
+DROP TABLE IF EXISTS messages;
 DROP TABLE IF EXISTS notes;
 DROP TABLE IF EXISTS task_dependencies;
 DROP TABLE IF EXISTS tasks;
@@ -116,6 +117,8 @@ CREATE TABLE task_dependencies (
   CHECK (task_id != depends_on_id)
 );
 
+-- non più usata (sostituita da messages), tenuta per compatibilità con i DB esistenti e
+-- perché migrate_messages.py la legge
 CREATE TABLE notes (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -124,6 +127,22 @@ CREATE TABLE notes (
   updated_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE UNIQUE INDEX idx_notes_task_day ON notes(task_id, note_date);
+
+CREATE TABLE messages (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id         INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  author_id       INTEGER REFERENCES users(id),
+  author_name     TEXT, -- solo per note importate di un utente che non esiste più
+  text            TEXT NOT NULL, -- svuotato quando il messaggio viene eliminato
+  -- solo il giorno, senza ora, per le note più vecchie che non la riportavano
+  created_at      TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+  edited_at       TEXT,
+  deleted_at      TEXT,
+  reply_to_id     INTEGER REFERENCES messages(id) ON DELETE SET NULL,
+  forwarded_from  TEXT, -- nome dell'autore originale di un messaggio inoltrato
+  source_note_id  INTEGER -- nota da cui è stato importato (migrate_messages.py)
+);
+CREATE INDEX idx_messages_task ON messages(task_id, created_at);
 
 DROP TABLE IF EXISTS checklist_items;
 

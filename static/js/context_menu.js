@@ -1,3 +1,5 @@
+import { zoomFactor, localRect, viewportWidth, viewportHeight } from "./zoom.js";
+
 // menu contestuale generico (tasto destro), condiviso fra vista ALBERO e FOGLIE
 
 let closeOpenMenu = null;
@@ -9,7 +11,8 @@ function closeContextMenu() {
   }
 }
 
-export function showContextMenu(x, y, items) {
+// x, y: clientX/clientY dell'evento
+export function showContextMenu(clientX, clientY, items) {
   closeContextMenu();
 
   const menu = document.createElement("div");
@@ -29,9 +32,9 @@ export function showContextMenu(x, y, items) {
   document.body.appendChild(menu);
 
   // posiziona dopo l'inserimento per poter correggere se sfora la finestra
-  const rect = menu.getBoundingClientRect();
-  const left = Math.min(x, window.innerWidth - rect.width - 4);
-  const top = Math.min(y, window.innerHeight - rect.height - 4);
+  const rect = localRect(menu);
+  const left = Math.min(clientX / zoomFactor(), viewportWidth() - rect.width - 4);
+  const top = Math.min(clientY / zoomFactor(), viewportHeight() - rect.height - 4);
   menu.style.left = `${Math.max(4, left)}px`;
   menu.style.top = `${Math.max(4, top)}px`;
 

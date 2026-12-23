@@ -170,14 +170,7 @@ def task_line(task, tasks_by_id):
 
 
 def project_code(task, tasks_by_id):
-    node = task
-    seen = set()
-    while node is not None and node["id"] not in seen:
-        seen.add(node["id"])
-        if node.get("project_code"):
-            return node["project_code"]
-        node = tasks_by_id.get(node.get("parent_id"))
-    return task.get("ticket_project_code")
+    return task.get("effective_project_code")
 
 
 def is_leaf(task):
@@ -329,14 +322,15 @@ def tool_get_task(args):
             out.append(f"  [{'x' if item['completed'] else ' '}] {item['description']}{extra}")
 
     try:
-        notes = leaf_get(f"/notes/{task_id}")
+        notes = leaf_get(f"/tasks/{task_id}/messages")
     except LeafError:
         notes = []
+    notes = [n for n in notes if not n["deleted"]]
     if notes:
-        recent = notes[-3:][::-1]
-        out.append(f"\nNote (ultime {len(recent)} di {len(notes)}, usa get_notes per tutte):")
+        recent = notes[-10:][::-1]
+        out.append(f"\nMessaggi (ultimi {len(recent)} di {len(notes)}, usa get_notes per tutti):")
         for n in recent:
-            out.append(f"  --- {n['note_date']} ---\n{truncate(n['text'], 800)}")
+            out.append(f"  --- {message_heading(n)} ---\n{truncate(n['text'], 800)}")
     return "\n".join(out)
 
 
@@ -390,19 +384,31 @@ def task_line_short(task):
     return " | ".join(bits)
 
 
+def message_heading(message):
+    heading = f"{message['created_at']} · {message['author']}"
+    if message["forwarded_from"]:
+        heading += f" · inoltrato da {message['forwarded_from']}"
+    if message["reply_to"] and not message["reply_to"]["deleted"]:
+        reply = message["reply_to"]
+        quoted = truncate(" ".join(reply["text"].split()), 80)
+        heading += f' · in risposta a {reply["author"]}: "{quoted}"'
+    return heading
+
+
 def tool_get_notes(args):
     task_id = int(args["task_id"])
     subtree = args.get("subtree", False)
-    limit = int(args.get("limit", 10))
-    notes = leaf_get(f"/tasks/{task_id}/notes-subtree" if subtree else f"/notes/{task_id}")
+    limit = int(args.get("limit", 30))
+    notes = leaf_get(f"/tasks/{task_id}/messages" + ("?subtree=1" if subtree else ""))
+    notes = [n for n in notes if not n["deleted"]]
     if not notes:
-        return "Nessuna nota."
+        return "Nessun messaggio."
     tasks, by_id = load_tasks()
-    notes = sorted(notes, key=lambda n: n["note_date"], reverse=True)
-    out = [f"{len(notes)} note (mostro le {min(limit, len(notes))} più recenti):"]
+    notes.reverse()  # dal più recente
+    out = [f"{len(notes)} messaggi (mostro i {min(limit, len(notes))} più recenti):"]
     for n in notes[:limit]:
         title = by_id.get(n["task_id"], {}).get("title", "?")
-        out.append(f"\n--- {n['note_date']} · task #{n['task_id']} {title} ---\n{truncate(n['text'], 3000)}")
+        out.append(f"\n--- {message_heading(n)} · task #{n['task_id']} {title} ---\n{truncate(n['text'], 3000)}")
     return "\n".join(out)
 
 
@@ -609,7 +615,7 @@ TOOLS = {
     },
     "get_task": {
         "fn": tool_get_task,
-        "description": "Dettaglio completo di un task: percorso, date, stato, dipendenze, sotto-attività, checklist e ultime note.",
+        "description": "Dettaglio completo di un task: percorso, date, stato, dipendenze, sotto-attività, checklist e ultimi messaggi.",
         "schema": {
             "type": "object",
             "properties": {"task_id": {"type": "integer", "description": "ID del task (il numero dopo # nei risultati)."}},
@@ -629,13 +635,13 @@ TOOLS = {
     },
     "get_notes": {
         "fn": tool_get_notes,
-        "description": "Note datate di un task, dalle più recenti. Con subtree=true include anche le note dei sotto-task.",
+        "description": "Messaggi (la chat, un tempo chiamati note) di un task, dai più recenti: allineamenti e appunti, non requisiti. Con subtree=true include anche quelli dei sotto-task.",
         "schema": {
             "type": "object",
             "properties": {
                 "task_id": {"type": "integer"},
-                "subtree": {"type": "boolean", "description": "Includi le note di tutto il sottoalbero (default false)."},
-                "limit": {"type": "integer", "description": "Numero massimo di note (default 10)."},
+                "subtree": {"type": "boolean", "description": "Includi i messaggi di tutto il sottoalbero (default false)."},
+                "limit": {"type": "integer", "description": "Numero massimo di messaggi (default 30)."},
             },
             "required": ["task_id"],
         },

@@ -7,13 +7,56 @@ import {
   escapeHtml,
   delegationCellText,
   formatEstimatedDays,
+  PENDING_DECISION_SYMBOL,
 } from "./utils.js";
 import { deleteTask } from "./api.js";
 import { openEditModal } from "./modal.js";
-import { renderNotesSidePanel } from "./render_notes.js";
+import { renderMessagesPanel } from "./render_messages.js";
 import { showContextMenu } from "./context_menu.js";
 import { showConfirmDialog } from "./confirm_dialog.js";
-import { jumpToTree } from "./navigate.js";
+import { jumpToTree, openChat } from "./navigate.js";
+import { measureNaturalWidths, applyColumnWidths } from "./column_widths.js";
+
+// Larghezze delle colonne: nessuna cella va a capo. Se c'è spazio in più si distribuisce fra
+// tutte le colonne; se manca si troncano con "…", in quest'ordine e fino al minimo indicato,
+// Collegata a, Esecutore e Titolo — poi la tabella scorre in orizzontale.
+const SHRINK_ORDER = [
+  { col: 3, min: 90 },
+  { col: 2, min: 120 },
+  { col: 0, min: 160 },
+];
+
+// tabella a schermo e larghezze naturali delle sue colonne: trascinando il divisore dei
+// messaggi si ricalcolano solo le larghezze, senza ridisegnare la vista
+let fitted = null;
+
+function fitColumns(mainPanel) {
+  const { table, natural } = fitted;
+  const available = mainPanel.clientWidth;
+  const total = natural.reduce((a, b) => a + b, 0);
+  let widths;
+  if (total <= available) {
+    widths = natural.map((w) => Math.floor((w * available) / total));
+  } else {
+    widths = [...natural];
+    let missing = total - available;
+    SHRINK_ORDER.forEach(({ col, min }) => {
+      const cut = Math.min(missing, Math.max(widths[col] - min, 0));
+      widths[col] -= cut;
+      missing -= cut;
+    });
+  }
+  applyColumnWidths(table, widths);
+}
+
+let resizeObserver = null;
+function watchPanelWidth(mainPanel) {
+  if (resizeObserver) return;
+  resizeObserver = new ResizeObserver(() => {
+    if (state.currentView === "ticket" && fitted?.table.isConnected) fitColumns(mainPanel);
+  });
+  resizeObserver.observe(mainPanel);
+}
 
 // stesso doppio-conferma di render_tree.js (nessuna eliminazione, di ticket o altro, con un
 // solo click)
@@ -32,7 +75,7 @@ function ticketBadge(node, isOwner) {
   const tooltip = node.completion_pending
     ? (isOwner ? "Completamento in attesa di conferma del committente" : "Completamento da confermare")
     : (isOwner ? `Delegato da: ${node.committente_username} (in attesa)` : `Delegato a: ${node.executor_username} (in attesa)`);
-  return makeBadge("🤝", tooltip, null, "delegation-badge");
+  return makeBadge(PENDING_DECISION_SYMBOL, tooltip, null, "delegation-badge");
 }
 
 function renderTable(mainPanel, tickets) {
@@ -43,7 +86,7 @@ function renderTable(mainPanel, tickets) {
   mainPanel.style.setProperty("--filter-bar-height", "0px");
 
   const table = document.createElement("table");
-  table.className = "leaves-table";
+  table.className = "leaves-table leaves-table-fit";
 
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
@@ -62,6 +105,7 @@ function renderTable(mainPanel, tickets) {
     const tr = document.createElement("tr");
     tr.dataset.taskId = node.id;
     if (state.scrollToNodeId === node.id) tr.classList.add("highlight");
+    else if (state.selectedNodeId === node.id) tr.classList.add("selected-row");
     tr.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       const items = [{ label: "Configurazione", onClick: () => openEditModal(node) }];
@@ -96,13 +140,12 @@ function renderTable(mainPanel, tickets) {
     titleRow.className = "leaf-title-row";
     const titleText = document.createElement("span");
     titleText.className = "leaf-title-text";
-    if (state.selectedNoteNodeId === node.id) titleText.classList.add("selected-node");
     titleText.textContent = node.title;
-    titleText.title = "Clic: leggi/scrivi le note di questa banana";
+    titleText.title = `${node.title}\nClic: leggi/scrivi i messaggi di questa banana`;
     // niente jumpToTree qui: un ticket non ha antenati visibili al committente, non c'è
-    // un posto nell'Albero dove "saltare" — si apre invece il pannello note di questa vista
+    // un posto nell'Albero dove "saltare" — si apre invece il pannello Messaggi di questa vista
     titleText.onclick = () => {
-      state.selectedNoteNodeId = node.id;
+      openChat(node.id);
       rerender();
     };
     titleRow.appendChild(titleText);
@@ -124,6 +167,7 @@ function renderTable(mainPanel, tickets) {
 
     const tdExecutor = document.createElement("td");
     tdExecutor.textContent = delegationCellText(node, state.currentUser?.id) || "—";
+    tdExecutor.title = tdExecutor.textContent;
     tr.appendChild(tdExecutor);
 
     // banana agganciata: il nodo del mio albero da cui l'ho lanciata, clic per saltarci
@@ -133,7 +177,7 @@ function renderTable(mainPanel, tickets) {
       const link = document.createElement("span");
       link.className = "ticket-linked-parent";
       link.textContent = linkedParent.title;
-      link.title = "Vai al nodo nell'Albero";
+      link.title = `${linkedParent.title}\nVai al nodo nell'Albero`;
       link.onclick = () => jumpToTree(node.id);
       tdLinked.appendChild(link);
     } else {
@@ -154,7 +198,7 @@ function renderTable(mainPanel, tickets) {
     tr.appendChild(tdEstimated);
 
     const tdProjectCode = document.createElement("td");
-    tdProjectCode.textContent = node.ticket_project_code || "—";
+    tdProjectCode.textContent = node.effective_project_code || "—";
     tr.appendChild(tdProjectCode);
 
     tbody.appendChild(tr);
@@ -163,12 +207,13 @@ function renderTable(mainPanel, tickets) {
 
   if (tickets.length === 0) {
     const empty = document.createElement("p");
-    empty.className = "note-history-empty";
+    empty.className = "messages-empty";
     empty.textContent = "Nessuna banana lanciata.";
     mainPanel.appendChild(empty);
     return;
   }
   mainPanel.appendChild(table);
+  fitted = { table, natural: measureNaturalWidths(table) };
 
   // arrivo da un'altra vista (jumpToTicket): stessa evidenziazione temporanea dell'Albero
   if (state.scrollToNodeId) {
@@ -188,6 +233,10 @@ export function renderTicket(mainPanel, sidePanel, sideFocus) {
     .filter((t) => isTicketOfMine(t, state.currentUser?.id))
     .sort((a, b) => b.id - a.id);
 
+  fitted = null;
   renderTable(mainPanel, tickets);
-  renderNotesSidePanel(sidePanel, sideFocus);
+  renderMessagesPanel(sidePanel, sideFocus);
+  // dopo il pannello dei messaggi, che toglie spazio alla tabella
+  if (fitted) fitColumns(mainPanel);
+  watchPanelWidth(mainPanel);
 }

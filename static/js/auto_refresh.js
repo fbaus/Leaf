@@ -1,12 +1,13 @@
 // Refresh automatico dei dati a ogni clic sulla pagina: così si vedono le modifiche fatte
 // dai colleghi (deleghe, banane, cambi di stato...) senza ricaricare la pagina a mano.
 // Ricarica solo i dati (reload/reloadWorkload), mai la pagina intera: espansione
-// dell'albero, filtri, scroll e note selezionate restano come sono.
+// dell'albero, filtri, scroll e chat aperta restano come sono.
 //
 // Non scatta quando ridisegnare farebbe perdere qualcosa all'utente: un modale/dialog/menu
-// aperto, una nota in modifica, un campo di testo o una tendina in uso. Al massimo una
+// aperto, un messaggio in modifica, un campo di testo o una tendina in uso. Al massimo una
 // volta ogni MIN_INTERVAL_MS, per non chiamare il server a ogni clic.
 import { state, reload, reloadWorkload } from "./state.js";
+import { isEditingMessage } from "./render_messages.js";
 
 const MIN_INTERVAL_MS = 5000;
 
@@ -27,10 +28,9 @@ function isBlocked() {
     const el = document.getElementById(id);
     return el && !el.classList.contains("hidden");
   })) return true;
-  // dialog di conferma, modale "nuova nota", anteprima link note, menu tasto destro
+  // dialog di conferma, inoltro di un messaggio, anteprima immagini, menu tasto destro
   if (document.querySelector(".confirm-overlay, .context-menu")) return true;
-  // una nota in modifica inline verrebbe ridisegnata dal testo salvato, perdendo le modifiche
-  if (state.editingNoteRowIds.size > 0) return true;
+  if (isEditingMessage()) return true;
   // un ridisegno chiuderebbe la tendina aperta o toglierebbe il cursore dal campo
   const active = document.activeElement;
   if (active && active.matches("input, textarea, select, [contenteditable='true']")) return true;

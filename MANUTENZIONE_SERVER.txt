@@ -73,6 +73,7 @@ e) Migrazioni del database — lanciarle SEMPRE tutte, ad ogni aggiornamento.
     .\venv\Scripts\python.exe migrate_description_1000.py
     .\venv\Scripts\python.exe migrate_notifications.py
     .\venv\Scripts\python.exe migrate_branch_completion.py
+    .\venv\Scripts\python.exe migrate_messages.py
         atteso per ciascuna:  "... già presente." (o "... aggiunta.") + "Migrazione completata."
 
 f) Riavvia

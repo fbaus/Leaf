@@ -2,7 +2,7 @@ import { state, onRender, reload, reloadWorkload, USER_ROOT_KEY } from "./state.
 import { renderTree } from "./render_tree.js";
 import { renderLeaves } from "./render_leaves.js";
 import { renderWorkload } from "./render_workload.js";
-import { renderNotesSidePanel } from "./render_notes.js";
+import { renderMessagesPanel, initMessagesPolling } from "./render_messages.js";
 import { renderTicket } from "./render_ticket.js";
 import { openCreateModal, openCreateTicketModal, initModal } from "./modal.js";
 import { captureFocus, restoreFocus } from "./focus.js";
@@ -10,9 +10,11 @@ import { refreshGanttIfOpen } from "./render_gantt.js";
 import { fetchMe } from "./api.js";
 import { initLogin, showLoginOverlay } from "./login.js";
 import { initSettings } from "./settings.js";
+import { loadUserPrefs, saveUserPrefs } from "./prefs.js";
 import { initHelp } from "./help.js";
 import { initAutoRefresh } from "./auto_refresh.js";
 import { initNotifications, refreshNotifications, closeNotificationsOnViewChange } from "./notifications.js";
+import { localRect, pointerX } from "./zoom.js";
 
 const mainPanel = document.getElementById("main-panel");
 const sidePanel = document.getElementById("side-panel");
@@ -36,17 +38,21 @@ function render() {
     btn.classList.toggle("active", btn.dataset.view === state.currentView);
   });
 
-  // il pannello NOTE si popola in modo asincrono: il suo ripristino del focus avviene
-  // dentro renderNotesSidePanel stesso, una volta che il contenuto è davvero nel DOM
+  // del pannello Messaggi il focus lo ripristina renderMessagesPanel stesso
   const mainFocus = captureFocus(mainPanel);
   const sideFocus = captureFocus(sidePanel);
 
   mainPanel.innerHTML = "";
   sidePanel.innerHTML = "";
 
+  // prima del disegno: BANANE calcola le colonne sullo spazio che resta alla tabella
+  const customWidth = state.sidePanelWidths[state.currentView];
+  sidePanel.style.width = customWidth ? `${customWidth}px` : "";
+  sidePanel.style.maxWidth = customWidth ? "none" : "";
+
   if (state.currentView === "albero") {
     renderTree(mainPanel);
-    renderNotesSidePanel(sidePanel, sideFocus);
+    renderMessagesPanel(sidePanel, sideFocus);
   } else if (state.currentView === "foglie") {
     renderLeaves(mainPanel, sidePanel);
   } else if (state.currentView === "carico") {
@@ -55,19 +61,15 @@ function render() {
     renderTicket(mainPanel, sidePanel, sideFocus);
   }
 
-  const customWidth =
-    (state.currentView === "albero" || state.currentView === "ticket") && state.sidePanelWidth !== null;
-  sidePanel.style.width = customWidth ? `${state.sidePanelWidth}px` : "";
-  sidePanel.style.maxWidth = customWidth ? "none" : "";
-
   restoreFocus(mainPanel, mainFocus);
+  saveUserPrefs();
   refreshGanttIfOpen();
 }
 
 onRender(render);
 
 // ---------------------------------------------------------------------------
-// Divisore trascinabile fra area NODI e area NOTE (vista ALBERO)
+// Divisore trascinabile fra area NODI e area MESSAGGI (viste ALBERO e BANANE)
 // ---------------------------------------------------------------------------
 
 let activePanelResizeCleanup = null;
@@ -76,13 +78,13 @@ panelResizeHandle.addEventListener("mousedown", (e) => {
   e.preventDefault();
   if (activePanelResizeCleanup) activePanelResizeCleanup();
 
-  const workspaceRect = workspace.getBoundingClientRect();
+  const workspaceRect = localRect(workspace);
   const minWidth = 200;
   const maxWidth = workspaceRect.width * 0.7;
 
   const onMouseMove = (moveEvent) => {
-    const newWidth = Math.min(Math.max(workspaceRect.right - moveEvent.clientX, minWidth), maxWidth);
-    state.sidePanelWidth = newWidth;
+    const newWidth = Math.min(Math.max(workspaceRect.right - pointerX(moveEvent), minWidth), maxWidth);
+    state.sidePanelWidths[state.currentView] = newWidth;
     sidePanel.style.width = `${newWidth}px`;
     sidePanel.style.maxWidth = "none";
   };
@@ -140,11 +142,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   initHelp();
   initAutoRefresh();
   initNotifications();
+  initMessagesPolling();
 
   // gate di sessione: se /me risponde 401 (nessuna sessione valida) si mostra il login
   // invece di procedere con reload() — è la primissima chiamata di rete che l'app fa
   initLogin(async (user) => {
     state.currentUser = user;
+    loadUserPrefs();
     updateUserInfo();
     refreshNotifications();
     await reload();
@@ -152,6 +156,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   try {
     state.currentUser = await fetchMe();
+    loadUserPrefs();
     updateUserInfo();
     refreshNotifications();
     await reload();

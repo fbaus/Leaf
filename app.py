@@ -224,7 +224,7 @@ def get_owned_planning_block(block_id):
 
 def require_visible_task(task_id):
     """Come require_owned_task, ma include anche il committente di un task delegato
-    (sola lettura + Note): usata solo dove la visibilità del committente deve estendersi
+    (sola lettura + Messaggi): usata solo dove la visibilità del committente deve estendersi
     oltre il filtro owner-only standard."""
     task = get_task(task_id)
     if task is None or (task["owner_id"] != current_user_id() and task["committente_user_id"] != current_user_id()):
@@ -270,13 +270,18 @@ def require_movable_task(task_id):
     return task if task["owner_id"] == current_user_id() else None
 
 
-def get_visible_note(note_id):
+def get_visible_message(message_id):
+    """Il messaggio, se il suo task è visibile all'utente (owner o committente) e se non è
+    stato eliminato."""
     return query_one(
         """
-        SELECT n.* FROM notes n JOIN tasks t ON t.id = n.task_id
-        WHERE n.id = ? AND (t.owner_id = ? OR t.committente_user_id = ?)
+        SELECT m.*, COALESCE(u.username, m.author_name, '?') AS author
+        FROM messages m
+        JOIN tasks t ON t.id = m.task_id
+        LEFT JOIN users u ON u.id = m.author_id
+        WHERE m.id = ? AND m.deleted_at IS NULL AND (t.owner_id = ? OR t.committente_user_id = ?)
         """,
-        [note_id, current_user_id(), current_user_id()],
+        [message_id, current_user_id(), current_user_id()],
     )
 
 
@@ -425,7 +430,11 @@ def find_project_code_owner_username(project_code, exclude_task_id=None):
     "codice già usato da [utente]" richiede di vedere chi, fra TUTTI gli utenti, ha già
     quel codice — è l'eccezione esplicitamente voluta dalla specifica, non una dimenticanza
     del filtro per-owner applicato ovunque altrove."""
-    query = "SELECT u.username FROM tasks t JOIN users u ON u.id = t.owner_id WHERE t.project_code = ?"
+    # il progetto ha un solo owner: se la radice stessa è delegata resta il committente
+    query = (
+        "SELECT u.username FROM tasks t JOIN users u ON u.id = COALESCE(t.committente_user_id, t.owner_id) "
+        "WHERE t.project_code = ?"
+    )
     args = [project_code]
     if exclude_task_id is not None:
         query += " AND t.id != ?"
@@ -434,22 +443,58 @@ def find_project_code_owner_username(project_code, exclude_task_id=None):
     return row["username"] if row else None
 
 
-def resolve_root_project_code_unscoped(task_id, chain_by_id):
-    """Risale parent_id ignorando deliberatamente ownership/visibilità, fino alla radice,
-    e ne restituisce il project_code. Serve al committente di un ticket per vedere il
-    codice progetto anche dopo che l'esecutore lo ha incorporato in profondità nel proprio
-    albero — una parte di struttura che al committente non è altrimenti mai visibile."""
-    seen = set()
-    current_id = task_id
-    while current_id not in seen:
-        seen.add(current_id)
-        row = chain_by_id.get(current_id)
+class ProjectCodes:
+    """Codice progetto effettivo di ogni nodo. Il codice sta scritto solo sulla radice del
+    progetto; un task delegato (o una banana) "se lo porta dietro" perché il suo parent_id
+    resta nell'albero del committente: basta risalirlo, ignorando deliberatamente
+    ownership/visibilità. Mai memorizzato: se il progetto cambia codice, lo segue da solo."""
+
+    def __init__(self):
+        self.rows = {
+            r["id"]: r for r in query_db(
+                "SELECT id, parent_id, executor_parent_id, executor_user_id, project_code FROM tasks"
+            )
+        }
+        self._inner = {}
+
+    def origin(self, task_id):
+        """Il codice che il task ha di suo, dal lato di chi lo ha creato/delegato."""
+        row = self.rows.get(task_id)
         if row is None:
             return None
-        if row["parent_id"] is None:
-            return row["project_code"]
-        current_id = row["parent_id"]
-    return None
+        return row["project_code"] if row["parent_id"] is None else self.inner(row["parent_id"])
+
+    def inner(self, task_id):
+        """Il codice nell'albero di chi possiede il nodo: una banana senza codice sistemata
+        dall'esecutore in un proprio progetto prende (per lui e per i suoi discendenti) il
+        codice di quel progetto."""
+        if task_id not in self._inner:
+            self._inner[task_id] = None  # guardia contro eventuali cicli
+            code = self.origin(task_id)
+            row = self.rows.get(task_id)
+            if code is None and row is not None and row["executor_parent_id"] is not None:
+                code = self.inner(row["executor_parent_id"])
+            self._inner[task_id] = code
+        return self._inner[task_id]
+
+    def for_viewer(self, task, viewer_id):
+        return self.inner(task["id"]) if task["owner_id"] == viewer_id else self.origin(task["id"])
+
+
+def conflicting_received_codes(rows, code, moved_id=None):
+    """Fra i nodi `rows` (un sottoalbero dell'utente corrente), le banane ricevute con un
+    codice progetto diverso da `code`: non possono stare in un albero con quel codice.
+    `moved_id`: il nodo che si sta spostando, da controllare anche se non è ancora sistemato."""
+    if code is None:
+        return []
+    codes = ProjectCodes()
+    return [
+        (t, codes.origin(t["id"])) for t in rows
+        if t["executor_user_id"] == current_user_id()
+        and (t["executor_parent_id"] is not None or t["id"] == moved_id)
+        and executor_has_own_position(t)
+        and codes.origin(t["id"]) not in (None, code)
+    ]
 
 
 def enforce_open_task_rules(fields, execution_date, deadline, assegnato, dependency_ids):
@@ -1052,6 +1097,17 @@ def is_anchored_delegation(task):
     return parent is not None and parent["owner_id"] == task["committente_user_id"]
 
 
+def executor_has_own_position(task):
+    """La posizione nell'albero dell'esecutore sta in executor_parent_id, lasciando intatto
+    parent_id? Sì per i task ancorati nell'albero del committente e per una radice con codice
+    progetto delegata: con un parent_id perderebbe il codice (vedi CHECK su project_code)."""
+    return (
+        task["executor_parent_id"] is not None
+        or (task["executor_user_id"] is not None and task["project_code"] is not None)
+        or is_anchored_delegation(task)
+    )
+
+
 def after_child_removed(parent_id):
     """Un nodo ha appena perso un figlio (eliminato, spostato altrove, annullato): se è
     rimasto senza figli torna a essere una foglia — il suo status va ricalcolato, cosa che
@@ -1459,11 +1515,20 @@ def get_tasks():
     # can_place: l'esecutore può trascinare il nodo nel proprio albero (banane solitarie, e
     # banane agganciate già accettate) — mirror di require_movable_task/move_task
     me = current_user_id()
+    # effective_project_code: il codice del progetto a cui il nodo appartiene, per chi guarda.
+    # carried_project_code: solo sulle banane ricevute, il codice che si portano dietro e che
+    # limita gli alberi in cui l'esecutore può sistemarle (vedi move_task)
+    codes = ProjectCodes()
     for t in tasks:
+        t["effective_project_code"] = codes.for_viewer(t, me)
+        t["carried_project_code"] = None
         t["can_place"] = False
         if t["executor_user_id"] == me and t["ticket_owner_id"] is not None:
             anchored = is_anchored_delegation(t)
-            t["can_place"] = not anchored or t["delegation_status"] == DELEGATION_ACCETTATA
+            own_position = executor_has_own_position(t)
+            t["can_place"] = not own_position or t["delegation_status"] == DELEGATION_ACCETTATA
+            if own_position:
+                t["carried_project_code"] = codes.origin(t["id"])
             t["anchored_banana"] = anchored
         else:
             t["anchored_banana"] = t["ticket_owner_id"] is not None and is_anchored_delegation(t)
@@ -1473,22 +1538,6 @@ def get_tasks():
             t["parent_id"] = t["executor_parent_id"]
         elif t["executor_user_id"] != me:
             t["executor_parent_id"] = None
-
-    # codice progetto "effettivo" di un ticket, calcolato ignorando i confini di visibilità
-    # (vedi resolve_root_project_code_unscoped): serve solo a chi ha creato il ticket
-    # (ticket_owner_id, stabile anche se non delegato/rifiutato — a differenza di
-    # committente_user_id), per gli altri task resta None e la UI usa rootProjectCode()
-    # lato client come sempre
-    ticket_ids = {t["id"] for t in tasks if t["ticket_owner_id"] == current_user_id()}
-    if ticket_ids:
-        chain_by_id = {r["id"]: r for r in query_db("SELECT id, parent_id, project_code FROM tasks")}
-        for t in tasks:
-            t["ticket_project_code"] = (
-                resolve_root_project_code_unscoped(t["id"], chain_by_id) if t["id"] in ticket_ids else None
-            )
-    else:
-        for t in tasks:
-            t["ticket_project_code"] = None
 
     task_ids = {t["id"] for t in tasks}
     deps_by_task = {}
@@ -1854,7 +1903,15 @@ def update_task(task_id):
             return {"error": "Il codice progetto è impostabile solo su un progetto radice"}, 409
         if not current_user_can_set_project_code():
             return {"error": "Non sei autorizzato a impostare il codice progetto"}, 403
+        if task["committente_user_id"] is not None and fields["project_code"] != task["project_code"]:
+            return {"error": "Il codice progetto di un task delegato lo decide solo il committente"}, 403
         if fields["project_code"] is not None:
+            # solo se il codice cambia: il modale lo rimanda a ogni salvataggio
+            changed = fields["project_code"] != task["project_code"]
+            conflicts = conflicting_received_codes(get_subtree_rows(task_id), fields["project_code"]) if changed else []
+            if conflicts:
+                banana, code = conflicts[0]
+                return {"error": f"Il progetto contiene la banana «{banana['title']}» del progetto {code}: spostala prima di assegnare un altro codice"}, 409
             existing_owner = find_project_code_owner_username(fields["project_code"], exclude_task_id=task_id)
             if existing_owner is not None:
                 return {"error": f"Codice progetto già utilizzato da {existing_owner}."}, 409
@@ -1975,7 +2032,7 @@ def move_task(task_id):
     executor_placement = (
         task["executor_user_id"] == current_user_id()
         and task["ticket_owner_id"] is not None
-        and is_anchored_delegation(task)
+        and executor_has_own_position(task)
     )
     if executor_placement and task["delegation_status"] != DELEGATION_ACCETTATA:
         return {"error": "Accetta la banana prima di sistemarla nel tuo albero"}, 409
@@ -1993,9 +2050,17 @@ def move_task(task_id):
             return {"error": "Non è possibile spostare un nodo sotto questa foglia (chiusa)"}, 409
 
         # il nuovo padre non può essere il nodo stesso né un suo discendente (ciclo)
-        subtree_ids = {r["id"] for r in get_subtree_rows(task_id)}
-        if new_parent_id in subtree_ids:
+        subtree = get_subtree_rows(task_id)
+        if new_parent_id in {r["id"] for r in subtree}:
             return {"error": "Non puoi spostare un nodo dentro se stesso o un suo discendente"}, 409
+
+        # una banana con codice progetto sta solo in un albero con lo stesso codice o in uno
+        # senza codice (personale); vale anche per quelle dentro un ramo che si sposta
+        tree_code = ProjectCodes().inner(new_parent_id)
+        conflicts = conflicting_received_codes(subtree, tree_code, moved_id=task_id)
+        if conflicts:
+            banana, code = conflicts[0]
+            return {"error": f"La banana «{banana['title']}» è del progetto {code}: non può stare in un albero del progetto {tree_code}"}, 409
 
     if task[parent_column] == new_parent_id:
         return {"status": "ok"}
@@ -2096,7 +2161,7 @@ def delete_task(task_id):
 
     # una banana agganciata ancora in attesa non è figlia (via parent_id) di nessun nodo
     # dell'esecutore, quindi il CASCADE la prende solo dal ramo del committente, come
-    # serve. ON DELETE CASCADE elimina automaticamente sotto-albero, note e dipendenze
+    # serve. ON DELETE CASCADE elimina automaticamente sotto-albero, messaggi e dipendenze
     execute_db("DELETE FROM tasks WHERE id = ?", (task_id,))
 
     # un genitore (uno per albero, per una banana agganciata) che ha appena perso il suo
@@ -2390,13 +2455,14 @@ def cancel_delegation(task_id):
     if not is_open_delegation(task, get_delegation_outcomes()):
         return {"error": "La delega è già chiusa"}, 409
 
+    # il codice progetto resta al committente: il task diventa un'attività personale
     anchored = is_anchored_delegation(task)
-    new_parent_id = task["executor_parent_id"] if anchored else task["parent_id"]
+    new_parent_id = task["executor_parent_id"] if executor_has_own_position(task) else task["parent_id"]
     execute_transaction([
         (
             """
             UPDATE tasks SET
-                parent_id = ?, executor_parent_id = NULL,
+                parent_id = ?, executor_parent_id = NULL, project_code = NULL,
                 committente_user_id = NULL, executor_user_id = NULL,
                 delegation_status = NULL, delegation_notice = NULL, completion_pending = 0,
                 completion_decision = NULL, ticket_owner_id = NULL, cancel_notice_from = ?
@@ -2533,17 +2599,10 @@ def read_all_notifications():
 # ---------------------------------------------------------------------------
 # Vista "Carico di lavoro" (Fase 5) — unico endpoint che deliberatamente non è owner/
 # committente-scoped: chiunque loggato vede, di chiunque altro, titolo/date/status/stima
-# dei SOLI task con un codice progetto (aziendali), mai descrizione/note/dipendenze/
+# dei SOLI task con un codice progetto (aziendali), mai descrizione/messaggi/dipendenze/
 # checklist. I task personali (senza codice) restano privati come ovunque nell'app, anche
 # per l'utente stesso — vedi discussione di progetto.
 # ---------------------------------------------------------------------------
-
-def resolve_root_project_code(task_id, tasks_by_id):
-    node = tasks_by_id.get(task_id)
-    while node is not None and node["parent_id"] is not None:
-        node = tasks_by_id.get(node["parent_id"])
-    return node["project_code"] if node else None
-
 
 @app.route("/workload", methods=["GET"])
 def get_workload():
@@ -2581,13 +2640,14 @@ def get_workload():
 
     today_date = date.today()
     carico_cache = {}
+    codes = ProjectCodes()
     users_by_id = {u["id"]: u["username"] for u in query_db("SELECT id, username FROM users")}
 
     entries_by_executor = {}
     own_projects_by_owner = {}
     for t in tasks:
         if t["executor_user_id"] is not None:
-            project_code = resolve_root_project_code(t["id"], tasks_by_id)
+            project_code = codes.origin(t["id"])
             if project_code is None:
                 continue  # task delegato ma senza codice progetto: non è "aziendale", escluso
             if t["status"] in CLOSED_STATUSES:
@@ -2650,102 +2710,163 @@ def get_workload():
 
 
 # ---------------------------------------------------------------------------
-# Notes API
+# Messaggi API — la chat di un nodo, condivisa fra committente ed esecutore se è delegato
 # ---------------------------------------------------------------------------
 
-@app.route("/notes/<int:task_id>", methods=["GET"])
-def get_notes(task_id):
-    if require_visible_task(task_id) is None:
-        return {"error": "Task non trovato"}, 404
-    notes = query_db(
-        """
-        SELECT id, task_id, note_date, text, updated_at
-        FROM notes
-        WHERE task_id = ?
-        ORDER BY note_date
-        """,
-        [task_id],
+# il task richiesto e i suoi discendenti (parametri: task_id, utente)
+MESSAGES_SUBTREE_SQL = """
+    WITH RECURSIVE subtree(id, owner_id) AS (
+        SELECT id, owner_id FROM tasks WHERE id = ?
+        UNION
+        SELECT t.id, t.owner_id FROM tasks t
+        JOIN subtree s ON t.parent_id = s.id OR t.executor_parent_id = s.id
+        -- si ferma ai confini di ownership: un nodo delegato può avere discendenti
+        -- di un altro owner (creati dall'esecutore), mai visibili a chi ha chiesto
+        -- il sottoalbero se non è lui stesso quell'owner
+        WHERE s.owner_id = ?
     )
-    return jsonify(notes)
+"""
 
 
-@app.route("/notes/<int:task_id>", methods=["POST"])
-def add_note(task_id):
-    data = request.get_json() or {}
-    text = data.get("text")
+def message_text_from_request():
+    text = (request.get_json() or {}).get("text")
+    return text.strip() if isinstance(text, str) else ""
 
-    if not text or not text.strip():
-        return {"error": "Nota vuota"}, 400
 
-    task = require_visible_task(task_id)
-    if task is None:
-        return {"error": "Task non trovato"}, 404
-
-    # il nome utente accanto alla data serve a distinguere chi ha scritto cosa quando più
-    # persone (committente/esecutore di un task delegato) leggono e scrivono le stesse note
-    stamped_text = f"[{datetime.now().strftime('%d/%m/%Y %H:%M:%S')} {current_username()}] {text.strip()}"
-
-    # su un task delegato l'altra parte (committente o esecutore) viene avvisata
+def new_message_statements(task, text, reply_to_id=None, forwarded_from=None):
+    """Il messaggio e, su un task delegato, l'avviso all'altra parte (committente o esecutore)."""
     recipient_id = (
         task["executor_user_id"] if task["committente_user_id"] == current_user_id() else task["committente_user_id"]
     )
-    execute_transaction([(
-        """
-        INSERT INTO notes (task_id, note_date, text)
-        VALUES (?, date('now', 'localtime'), ?)
-        ON CONFLICT(task_id, note_date)
-        DO UPDATE SET
-            text = excluded.text || char(10)||char(10)||char(10)||char(10)||char(10) || notes.text,
-            updated_at = datetime('now', 'localtime')
-        """,
-        (task_id, stamped_text),
-    ), *notification_statements(task, recipient_id, current_user_id(), "nota")])
+    return [(
+        "INSERT INTO messages (task_id, author_id, text, reply_to_id, forwarded_from) VALUES (?, ?, ?, ?, ?)",
+        (task["id"], current_user_id(), text, reply_to_id, forwarded_from),
+    ), *notification_statements(task, recipient_id, current_user_id(), "nota")]
 
+
+@app.route("/tasks/<int:task_id>/messages", methods=["GET"])
+def get_messages(task_id):
+    """I messaggi del task, dal più vecchio; con ?subtree=1 anche quelli dei discendenti."""
+    if require_visible_task(task_id) is None:
+        return {"error": "Task non trovato"}, 404
+    if request.args.get("subtree") == "1":
+        prefix, where, params = MESSAGES_SUBTREE_SQL, "m.task_id IN (SELECT id FROM subtree)", [task_id, current_user_id()]
+    else:
+        prefix, where, params = "", "m.task_id = ?", [task_id]
+    rows = query_db(
+        f"""
+        {prefix}
+        SELECT m.id, m.task_id, m.author_id, COALESCE(u.username, m.author_name, '?') AS author,
+               m.text, m.created_at, m.edited_at IS NOT NULL AS edited, m.deleted_at IS NOT NULL AS deleted,
+               m.forwarded_from, m.reply_to_id,
+               COALESCE(ru.username, r.author_name, '?') AS reply_author,
+               substr(r.text, 1, 300) AS reply_text, r.deleted_at IS NOT NULL AS reply_deleted
+        FROM messages m
+        LEFT JOIN users u ON u.id = m.author_id
+        LEFT JOIN messages r ON r.id = m.reply_to_id
+        LEFT JOIN users ru ON ru.id = r.author_id
+        WHERE {where}
+        ORDER BY m.created_at, m.id
+        """,
+        params,
+    )
+    for row in rows:
+        reply = {
+            "id": row["reply_to_id"], "author": row.pop("reply_author"),
+            "text": row.pop("reply_text"), "deleted": row.pop("reply_deleted"),
+        }
+        row["reply_to"] = reply if row.pop("reply_to_id") is not None else None
+    return jsonify(rows)
+
+
+@app.route("/tasks/<int:task_id>/chats", methods=["GET"])
+def get_chats(task_id):
+    """I nodi del sottoalbero (compreso quello richiesto) che hanno messaggi, con l'ultimo di
+    ciascuno; dal più recente."""
+    if require_visible_task(task_id) is None:
+        return {"error": "Task non trovato"}, 404
+    return jsonify(query_db(
+        f"""
+        {MESSAGES_SUBTREE_SQL}
+        SELECT l.task_id, t.title, l.author_id, COALESCE(u.username, l.author_name, '?') AS author,
+               substr(l.text, 1, 200) AS text, l.created_at
+        FROM (
+            SELECT m.*, ROW_NUMBER() OVER (PARTITION BY m.task_id ORDER BY m.created_at DESC, m.id DESC) AS n
+            FROM messages m
+            WHERE m.task_id IN (SELECT id FROM subtree) AND m.deleted_at IS NULL
+        ) l
+        JOIN tasks t ON t.id = l.task_id
+        LEFT JOIN users u ON u.id = l.author_id
+        WHERE l.n = 1
+        ORDER BY l.created_at DESC, l.id DESC
+        """,
+        [task_id, current_user_id()],
+    ))
+
+
+@app.route("/tasks/<int:task_id>/messages", methods=["POST"])
+def add_message(task_id):
+    text = message_text_from_request()
+    if not text:
+        return {"error": "Messaggio vuoto"}, 400
+    task = require_visible_task(task_id)
+    if task is None:
+        return {"error": "Task non trovato"}, 404
+    reply_to_id = request.get_json().get("reply_to_id")
+    if reply_to_id is not None:
+        original = get_visible_message(reply_to_id) if isinstance(reply_to_id, int) else None
+        if original is None or original["task_id"] != task_id:
+            return {"error": "Il messaggio a cui rispondi non esiste più"}, 400
+    execute_transaction(new_message_statements(task, text, reply_to_id=reply_to_id))
     return {"status": "ok"}, 201
 
 
-@app.route("/notes/<int:note_id>", methods=["PUT"])
-def update_note(note_id):
-    data = request.get_json() or {}
-    text = data.get("text")
+@app.route("/messages/<int:message_id>", methods=["PUT"])
+def update_message(message_id):
+    text = message_text_from_request()
+    if not text:
+        return {"error": "Messaggio vuoto"}, 400
+    message = get_visible_message(message_id)
+    if message is None:
+        return {"error": "Messaggio non trovato"}, 404
+    if message["author_id"] != current_user_id():
+        return {"error": "Puoi modificare solo i tuoi messaggi"}, 403
+    if text != message["text"]:
+        execute_db(
+            "UPDATE messages SET text = ?, edited_at = datetime('now', 'localtime') WHERE id = ?",
+            (text, message_id),
+        )
+    return {"status": "ok"}
 
-    if text is None or not text.strip():
-        return {"error": "Nota vuota"}, 400
 
-    if get_visible_note(note_id) is None:
-        return {"error": "Nota non trovata"}, 404
-
+@app.route("/messages/<int:message_id>", methods=["DELETE"])
+def delete_message(message_id):
+    """Il testo sparisce davvero, la riga resta: in chat si vede "Messaggio eliminato"."""
+    message = get_visible_message(message_id)
+    if message is None:
+        return {"error": "Messaggio non trovato"}, 404
+    if message["author_id"] != current_user_id():
+        return {"error": "Puoi eliminare solo i tuoi messaggi"}, 403
     execute_db(
-        "UPDATE notes SET text = ?, updated_at = datetime('now', 'localtime') WHERE id = ?",
-        (text, note_id),
+        "UPDATE messages SET text = '', deleted_at = datetime('now', 'localtime') WHERE id = ?", (message_id,)
     )
     return {"status": "ok"}
 
 
-@app.route("/tasks/<int:task_id>/notes-subtree", methods=["GET"])
-def get_notes_subtree(task_id):
-    if require_visible_task(task_id) is None:
+@app.route("/messages/<int:message_id>/forward", methods=["POST"])
+def forward_message(message_id):
+    """Copia il messaggio nella chat di un altro nodo, ricordando l'autore originale."""
+    message = get_visible_message(message_id)
+    if message is None:
+        return {"error": "Messaggio non trovato"}, 404
+    target_id = (request.get_json() or {}).get("task_id")
+    target = require_visible_task(target_id) if isinstance(target_id, int) else None
+    if target is None:
         return {"error": "Task non trovato"}, 404
-    rows = query_db(
-        """
-        WITH RECURSIVE subtree(id, owner_id) AS (
-            SELECT id, owner_id FROM tasks WHERE id = ?
-            UNION ALL
-            SELECT t.id, t.owner_id FROM tasks t
-            JOIN subtree s ON t.parent_id = s.id OR t.executor_parent_id = s.id
-            -- si ferma ai confini di ownership: un nodo delegato può avere discendenti
-            -- di un altro owner (creati dall'esecutore), mai visibili a chi ha chiesto
-            -- il sottoalbero se non è lui stesso quell'owner
-            WHERE s.owner_id = ?
-        )
-        SELECT n.id, n.task_id, n.note_date, n.text, n.updated_at
-        FROM notes n
-        JOIN subtree s ON n.task_id = s.id
-        ORDER BY n.note_date
-        """,
-        [task_id, current_user_id()],
-    )
-    return jsonify(rows)
+    execute_transaction(new_message_statements(
+        target, message["text"], forwarded_from=message["forwarded_from"] or message["author"]
+    ))
+    return {"status": "ok"}, 201
 
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg"}

@@ -8,6 +8,7 @@
 // radice insieme, sotto la sentinella ALL_PROJECTS_ROOT (mai un vero id di task).
 
 import { state, reload } from "./state.js";
+import { startCodeDrag, endCodeDrag, codeAllowsDrop } from "./code_drop.js";
 import { STATUS_META, CLOSED_STATUSES, isLeaf, dateSortKey } from "./utils.js";
 import { openEditModal, openCreateModal } from "./modal.js";
 import { recomputeRollup, fetchCaricoLeaves, moveTask } from "./api.js";
@@ -34,6 +35,7 @@ import {
   updateDragTooltip,
   parseISO,
 } from "./timeline.js";
+import { localRect } from "./zoom.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ROW_HEIGHT = 28; // deve combaciare con .gantt-outline-row (style.css)
@@ -312,10 +314,12 @@ function attachDragSource(row, node) {
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", String(node.id));
     row.classList.add("dragging");
+    startCodeDrag([node.id, ...draggedDescendantIds]);
   });
 
   row.addEventListener("dragend", () => {
     row.classList.remove("dragging");
+    endCodeDrag();
     draggedNode = null;
     draggedDescendantIds = new Set();
   });
@@ -325,6 +329,7 @@ function attachDropTarget(row, node) {
   row.addEventListener("dragover", (e) => {
     if (draggedNode === null) return;
     if (draggedNode.id === node.id || draggedDescendantIds.has(node.id)) return;
+    if (!codeAllowsDrop(node)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     row.classList.add("drop-target");
@@ -419,6 +424,17 @@ function drawToolbar() {
     toolbarEl.appendChild(btn);
   });
 
+  // stesso bottone del Calendario (render_calendar.js)
+  const todayBtn = document.createElement("button");
+  todayBtn.className = "filter-group-btn";
+  todayBtn.textContent = "🔄️";
+  todayBtn.title = "Torna a oggi e aggiorna i dati";
+  todayBtn.onclick = () => {
+    hasScrolledToToday = false; // il prossimo disegno riparte da oggi
+    reload();
+  };
+  toolbarEl.appendChild(todayBtn);
+
   // espandi/collassa tutto il sottoalbero del nodo radice di questo Gantt (non solo i
   // singoli rami, come il bottone ⊕/⊖ per riga): stessa coppia di azioni già presente
   // sopra l'albero in vista Albero
@@ -475,6 +491,7 @@ function drawOutline(rows, visibleIds) {
     const isOwner = node.owner_id === state.currentUser?.id;
     const rowEl = document.createElement("div");
     rowEl.className = "gantt-outline-row";
+    rowEl.dataset.dropNodeId = node.id;
     rowEl.style.paddingLeft = `${8 + depth * 16}px`;
 
     // stesse due capacità distinte dell'Albero (vedi render_tree.js): "prendere" il nodo per
@@ -577,7 +594,7 @@ function attachHandleDateTooltip(handle, getDateISO) {
     if (granularity === "giorno") return;
     const iso = getDateISO();
     if (!iso) return;
-    const rect = handle.getBoundingClientRect();
+    const rect = localRect(handle);
     tooltip = createDragTooltip();
     updateDragTooltip(tooltip, parseISO(iso), rect.left + rect.width / 2, rect.top + rect.height / 2);
   });

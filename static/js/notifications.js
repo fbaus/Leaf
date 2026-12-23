@@ -7,7 +7,7 @@
 import { state, reload } from "./state.js";
 import { fetchNotifications, markNotificationRead, markNotificationsReadUpTo } from "./api.js";
 import { byId, isSolitaryTicketOfMine } from "./utils.js";
-import { jumpToTree, jumpToTicket } from "./navigate.js";
+import { jumpToTree, jumpToTicket, openChat } from "./navigate.js";
 
 const POLL_INTERVAL_MS = 60000; // chi lascia Leaf aperto vede comparire il pallino da solo
 const MIN_CLICK_INTERVAL_MS = 5000;
@@ -127,6 +127,7 @@ async function openNotification(item) {
     const tasksById = byId(state.tasks);
     const node = tasksById[item.task_id];
     if (!node) return;
+    if (item.type === "nota") openChat(node.id); // un nuovo messaggio: si apre anche la chat
     if (isSolitaryTicketOfMine(node, state.currentUser.id, tasksById)) {
       jumpToTicket(node.id); // non ha un posto nell'Albero di chi l'ha lanciata
     } else {

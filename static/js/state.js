@@ -28,6 +28,9 @@ export const state = {
   leafFilters: {
     statusGroup: "APERTE",
     rootIds: null, // null = tutti i progetti visibili
+    // voci del filtro Progetti già viste con rootIds attivo: un progetto nato dopo non è
+    // stato escluso dall'utente, quindi entra spuntato (vedi includeNewRoots)
+    knownRootIds: null,
     sortBy: "status",
     dateSecondarySort: null, // null | "execution_date" | "deadline" (bottoni EX/DL nel calendario)
     // ordine "congelato" delle righe di Foglie (elenco di id), per non far saltare di
@@ -36,8 +39,10 @@ export const state = {
     // toolbar del calendario), quindi qui in state.js e non solo variabile di modulo.
     frozenOrder: null,
   },
-  selectedNoteNodeId: null,
-  focusNewNoteInput: false,
+  selectedNodeId: null, // nodo evidenziato, di cui il pannello Messaggi mostra qualcosa
+  chatOpen: false, // true = la sua chat; false = l'elenco delle chat del suo sottoalbero
+  chatListRootId: null, // ramo al cui elenco torna la freccia della chat; null = nessuna freccia
+  focusMessageInput: false, // porta il cursore nella casella di scrittura al prossimo render
   scrollToNodeId: null,
   highlightedDepsSourceId: null, // id del task il cui bottone "Dipendenze" è attivo
   highlightedDepsIds: new Set(), // id dei nodi dipendenza da evidenziare in giallo
@@ -46,10 +51,13 @@ export const state = {
   calendarGranularity: "giorno", // "giorno" | "settimana" | "mese" | "anno" (valida solo in modalità "timeline")
   calendarLeftOffset: null, // px da sinistra di #main-panel al bordo sinistro del calendario; null = default
   planningBlocks: [], // blocchi della vista Pianificazione, caricati on-demand (vedi refreshPlanningBlocks in render_planning.js)
-  notesSearchText: "",
-  expandedNoteIds: new Set(), // id delle singole note (per giorno) espanse a tutta l'altezza del testo
-  editingNoteRowIds: new Set(), // id delle singole righe-nota (per giorno) in modifica inline
-  sidePanelWidth: null, // px, larghezza #side-panel in ALBERO; null = default CSS (50%)
+  // px, larghezza di #side-panel per vista; assente = default CSS (metà in ALBERO, un quarto
+  // in BANANE)
+  sidePanelWidths: {},
+  treeSort: "created", // ordine delle foglie in ALBERO: "created" | "status" | "deadline"
+  treeShowClosed: true, // in ALBERO si vedono anche i task chiusi
+  // nodo a cui si è saltati con jumpToTree: visibile in ALBERO anche se chiuso
+  treeRevealedId: null,
 };
 
 let renderCallback = () => {};

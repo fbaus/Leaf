@@ -4,7 +4,7 @@ Con il connettore Leaf puoi fare a Claude domande sui tuoi task in linguaggio na
 
 ## Cosa fa (e cosa non fa)
 
-- **Lettura**: Claude può leggere i tuoi task, le note, le checklist e il carico di lavoro.
+- **Lettura**: Claude può leggere i tuoi task, i messaggi, le checklist e il carico di lavoro.
 - **Creazione e modifica, solo se abilitate**: se l'amministratore ha abilitato la scrittura per il tuo utente, Claude può anche **creare** nuovi nodi e **modificare** i parametri dei tuoi task come faresti tu dalla finestra di configurazione: titolo, descrizione, date, stima, assegnatario, codice progetto, dipendenze, apertura/chiusura e focus. **Non può cancellare né spostare** nodi, né gestire le deleghe: quello si fa solo da Leaf nel browser. Senza abilitazione il connettore è in sola lettura e il server Leaf rifiuta qualunque scrittura.
 - **Vede solo i tuoi dati**, gli stessi che vedi tu accedendo a Leaf dal browser (i tuoi task e quelli che hai delegato). Non vede l'albero degli altri colleghi.
 - **Funziona solo in rete aziendale** (o in VPN): il connettore parla direttamente con il server Leaf, che non è raggiungibile da internet.
@@ -103,7 +103,7 @@ Claude sceglie da solo lo strumento giusto. Alcuni esempi:
 - *"Quali dei miei task sono scaduti? Ordinali per urgenza."*
 - *"Fammi un riepilogo del progetto 034-2024: a che punto siamo e cosa blocca?"*
 - *"Cerca tutti i task che parlano di PIC32."*
-- *"Cosa ho scritto nelle note del task 'Validazione IDC' nell'ultimo mese?"*
+- *"Cosa ho scritto nei messaggi del task 'Validazione IDC' nell'ultimo mese?"*
 - *"Chi ha il carico di lavoro più alto in questo momento?"*
 - *"Preparami una bozza di stato avanzamento da mandare al cliente per il progetto S495."*
 
@@ -122,7 +122,7 @@ Se vuoi riferirti a un task preciso, puoi citare il suo numero (`#626`): è quel
 
 ## Riservatezza: cose da sapere
 
-- Quando Claude legge i tuoi task, **il contenuto (titoli, descrizioni, note) entra nella conversazione e viene elaborato da Anthropic**, come qualunque altro testo che scrivi a Claude. Usa il connettore secondo le regole aziendali sull'uso degli strumenti di intelligenza artificiale, soprattutto per progetti con informazioni di clienti o riservate.
+- Quando Claude legge i tuoi task, **il contenuto (titoli, descrizioni, messaggi) entra nella conversazione e viene elaborato da Anthropic**, come qualunque altro testo che scrivi a Claude. Usa il connettore secondo le regole aziendali sull'uso degli strumenti di intelligenza artificiale, soprattutto per progetti con informazioni di clienti o riservate.
 - Le conversazioni restano nel tuo account Claude. Non incollare il token nelle chat.
 - Se pensi che il tuo token sia stato visto da qualcun altro, avvisa subito l'amministratore: lo revoca e te ne emette uno nuovo.
 

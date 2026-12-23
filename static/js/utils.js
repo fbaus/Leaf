@@ -25,6 +25,9 @@ export const BRANCH_CLOSED_STATUSES = new Set([8, 10]);
 
 export const STATUS_IN_LISTA = 7;
 
+// delega da accettare o completamento da confermare: qualcuno deve decidere
+export const PENDING_DECISION_SYMBOL = "🙋🏻‍♂️";
+
 export const STATUS_GROUPS = {
   FOCUS: null,
   OPERATIVE: [1, 2, 3, 5],
@@ -144,13 +147,21 @@ export function rootTitle(node, tasksById) {
   return root ? root.title : "—";
 }
 
-// il codice progetto vive solo sul nodo radice (mai copiato sui discendenti): un
-// discendente lo "eredita" risalendo alla radice qui, stessa tecnica di rootTitle — così
-// uno spostamento fra progetti aggiorna il codice effettivo senza dover propagare nulla
-export function rootProjectCode(node, tasksById) {
-  if (node.parent_id === null) return node.project_code || null;
-  const root = tasksById[rootIdOf(node, tasksById)];
-  return root ? root.project_code || null : null;
+// simbolo del codice progetto accanto al titolo: ⭐ sulla radice del progetto, per il suo
+// owner; 🎖️ per l'esecutore di una delega ufficiale nata in un progetto con codice. Una
+// banana mostra solo 🍌, col codice nel tooltip (vedi codeSuffix)
+export function projectCodeBadge(node, currentUserId) {
+  const received = node.executor_user_id != null && node.executor_user_id === currentUserId;
+  if (received) {
+    if (node.ticket_owner_id != null || !node.effective_project_code) return null;
+    return makeBadge("🎖️", `Delega ufficiale del progetto ${node.effective_project_code}`);
+  }
+  if (node.parent_id !== null || !node.project_code) return null;
+  return makeBadge("⭐", `Codice progetto: ${node.project_code}`);
+}
+
+export function codeSuffix(node) {
+  return node.effective_project_code ? ` — progetto ${node.effective_project_code}` : "";
 }
 
 // testo per la colonna "Assegnato" (vista Foglie/Albero) che copre sia la delega esterna

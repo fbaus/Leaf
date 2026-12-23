@@ -16,12 +16,12 @@ Leaf è un gestore di attività personale/multiutente organizzato ad albero: ogn
   - [Tempo stimato e carico di lavoro](#tempo-stimato-e-carico-di-lavoro)
   - [Codice progetto](#codice-progetto)
   - [Focus](#focus)
-  - [Note](#note)
+  - [Messaggi](#messaggi)
   - [Checklist](#checklist)
   - [Calendario, Pianificazione e Gantt](#calendario-pianificazione-e-gantt)
   - [Delega fra utenti](#delega-fra-utenti)
   - [Notifiche](#notifiche)
-  - [Tema chiaro/scuro](#tema-chiaroscuro)
+  - [Impostazioni](#impostazioni)
 - [Gestione utenti (amministrazione)](#gestione-utenti-amministrazione)
 - [Backup del database](#backup-del-database)
 - [Per chi sviluppa](#per-chi-sviluppa)
@@ -45,7 +45,7 @@ python app.py
 
 Apri `http://127.0.0.1:5000` ed effettua il login con l'utente appena creato.
 
-⚠️ **`python init_db.py` è distruttivo**: cancella e ricrea da zero le tabelle `tasks`, `notes`, `users`, `task_dependencies`, `checklist_items`, `planning_blocks` — usalo solo per il primissimo avvio o su un database di test. Non va mai rieseguito su un database con dati reali.
+⚠️ **`python init_db.py` è distruttivo**: cancella e ricrea da zero le tabelle `tasks`, `notes`, `messages`, `users`, `task_dependencies`, `checklist_items`, `planning_blocks` — usalo solo per il primissimo avvio o su un database di test. Non va mai rieseguito su un database con dati reali.
 
 ## Configurazione
 
@@ -75,7 +75,7 @@ Tutto il resto dell'app discende da queste regole:
 
 Tre viste principali, nella barra in alto:
 
-- **Albero** — la vista gerarchica completa: espandi/collassa i rami (anche tutti insieme, con "Espandi tutto"/"Collassa tutto"), trascina un nodo per spostarlo, cerca per titolo o descrizione (espande automaticamente i rami con un risultato dentro), apri le Note di ciascun nodo nel pannello laterale.
+- **Albero** — la vista gerarchica completa: espandi/collassa i rami (anche tutti insieme, con "Espandi tutto"/"Collassa tutto"), trascina un nodo per spostarlo, cerca per titolo o descrizione (espande automaticamente i rami con un risultato dentro), apri i Messaggi di ciascun nodo nel pannello laterale.
 - **Foglie** — una tabella piatta di tutte le foglie (mai i rami), ordinabile per colonna e filtrabile per progetto e per stato con i pulsanti rapidi in alto: **FOCUS** (solo il task in focus), **OPERATIVE** (Attivo, In ritardo, Bloccato, Dipendente), **PROGRAMMATE** (Pianificato, Dipendente, Delegato), **APERTE** (tutti gli stati non chiusi), **DA VALUTARE** (Quarantena), **TUTTE**.
 - **Carico di lavoro** — per ogni utente registrato, l'elenco dei task delegati a lui (o dei propri progetti con codice) con il carico di lavoro odierno aggregato — utile prima di assegnare un nuovo task a un collega.
 
@@ -122,15 +122,31 @@ Ogni foglia può avere un tempo stimato (giorni + ore, convertiti internamente i
 
 ### Codice progetto
 
-Solo su un nodo radice, e solo per gli utenti autorizzati (vedi `grant-project-code` più sotto), è possibile assegnare un codice progetto nel formato `NNN-20AA` — unico in tutta l'applicazione, anche fra utenti diversi. Un nodo radice con codice progetto è riconoscibile a colpo d'occhio in Vista Albero dal simbolo 🎖️ accanto al titolo; in Vista Foglie i progetti si possono anche filtrare per "Con codice"/"Senza codice".
+Solo su un nodo radice, e solo per gli utenti autorizzati (vedi `grant-project-code` più sotto), è possibile assegnare un codice progetto nel formato `NNN-20AA` — unico in tutta l'applicazione, anche fra utenti diversi. Un nodo radice con codice progetto è riconoscibile a colpo d'occhio in Vista Albero dal simbolo ⭐ accanto al titolo; in Vista Foglie i progetti si possono anche filtrare per "Con codice"/"Senza codice".
+
+Ogni progetto con codice ha un solo owner (project owner o project manager). I task delegati e le banane lanciate dal suo interno si portano dietro il codice:
+
+- una **delega ufficiale** è vista dall'esecutore con la coccarda 🎖️;
+- una **banana** con codice si può sistemare solo in un albero con lo stesso codice o in uno senza codice (personale). Trascinandola si illumina il progetto con lo stesso codice, se c'è, e si disabilitano quelli con un codice diverso.
+
+L'esecutore vede il codice nella Configurazione ma non può cambiarlo. Se il committente annulla la delega, il task diventa un'attività personale dell'esecutore, senza codice.
 
 ### Focus
 
 Un solo task alla volta (per utente) può essere in Focus — attivabile dal menu contestuale o dalla Configurazione, solo su una foglia Aperta. Serve a marcare "cosa sto facendo adesso" indipendentemente da dove si trova nell'albero.
 
-### Note
+### Messaggi
 
-Ogni nodo (foglia o ramo) ha un proprio diario di note, una per giorno: aggiungerne una in un giorno già annotato la accoda a quella esistente invece di crearne una nuova. Le note supportano link cliccabili sia con sintassi esplicita `[testo](percorso o URL)` sia rilevando automaticamente URL e percorsi di file/rete incollati come testo semplice. Un click sul titolo di un task altrove nell'app salta alla sua posizione nella vista Albero.
+Ogni nodo (foglia o ramo) ha una propria chat: messaggi di allineamento e appunti, non requisiti di progetto. Su un task delegato la condividono committente ed esecutore. I propri messaggi sono verdi, quelli degli altri grigi; quelli nuovi dei colleghi compaiono da soli nel pannello aperto.
+
+- **Clic su una foglia**: si apre la sua chat. **Clic su un ramo**: si vede l'elenco dei suoi nodi che hanno messaggi, dal più recente (il ramo stesso è sempre in cima). Cliccandone uno si apre la sua chat e l'Albero si espande fino a quel nodo; la freccia ← torna all'elenco.
+- **Scrivere**: Invio per inviare, Maiusc+Invio per andare a capo.
+- **Passando su un messaggio** compaiono le azioni: Rispondi e Inoltra (nella chat di un altro nodo) su tutti, Modifica ed Elimina solo sui propri. Un messaggio modificato riporta "modificato"; uno eliminato lascia la traccia "Messaggio eliminato".
+- 🔍 cerca nei messaggi del nodo.
+
+I messaggi supportano link cliccabili sia con sintassi esplicita `[testo](percorso o URL)` sia rilevando automaticamente URL e percorsi di file/rete incollati come testo semplice. Un click sul titolo di un task altrove nell'app salta alla sua posizione nella vista Albero.
+
+Su un database esistente va eseguita una tantum `python migrate_messages.py`, che trasforma le vecchie note in messaggi.
 
 ### Checklist
 
@@ -138,7 +154,7 @@ Sulla Configurazione di una foglia, sotto al form principale, si può tenere una
 
 ### Calendario, Pianificazione e Gantt
 
-- **📅 Calendario** (in Vista Foglie): sovrappone alla tabella una linea del tempo con le barre EX→DL di ogni foglia visibile, a granularità Settimana/Mese/Anno/Globale; le barre si trascinano per spostare le date.
+- **📅 Calendario** (in Vista Foglie): sovrappone alla tabella una linea del tempo con le barre EX→DL di ogni foglia visibile, a granularità Settimana/Mese/Anno/Globale; le barre si trascinano per spostare le date. Il bottone **🔄️** riporta la linea del tempo su oggi, aggiorna i dati e ricalcola l'ordinamento delle righe (che resta fermo dopo un trascinamento); lo stesso bottone c'è nel Gantt.
 - **Pianificazione**: una lavagna oraria personale a blocchi di 15 minuti, scorrelata da EX/DL, pensata per organizzare la giornata — non persistente a lungo termine (il passato viene ripulito automaticamente).
 - **Vista Gantt** (menu contestuale di un ramo): il sottoalbero del nodo in un diagramma di Gantt con un grafico riassuntivo del carico di lavoro. Le frecce di dipendenza non sono mostrate tutte insieme (diventerebbero presto un groviglio illeggibile): un task con almeno una dipendenza ha una piccola freccia entrante a sinistra della barra, un task da cui dipende almeno un altro ne ha una uscente a destra; cliccando sul triangolino di una di queste frecce si mostrano o nascondono le frecce complete di quella direzione (entrante: tutte le sue dipendenze; uscente: solo i task che dipendono da lui).
 
@@ -146,9 +162,9 @@ Sulla Configurazione di una foglia, sotto al form principale, si può tenere una
 
 Una foglia Aperta con deadline già impostata si può delegare (bottone "Delega" nella Configurazione) a un altro utente registrato oppure a un nome esterno libero. La delega interna segue tre fasi:
 
-1. **Assegnazione** — l'esecutore ne diventa subito proprietario (può costruirci sotto un proprio sottoalbero privato); il committente continua a vederla, in sola lettura, e può negoziare via Note.
-2. **Accettazione** — l'esecutore accetta o rifiuta la delega. Finché è in attesa, compare il simbolo 🤝 sia per l'esecutore che per il committente (anche risalendo, come indicatore, fino ai nodi antenati se l'albero è collassato).
-3. **Completamento e conferma** — quando l'esecutore chiude la foglia come Completato, non si chiude subito in via definitiva: il committente deve **confermarla** (chiusura definitiva) o **rifiutarla** (il task riapre, di nuovo attivo per l'esecutore). Anche questa attesa mostra 🤝, con la stessa propagazione verso la radice. Una volta confermato, il task non è più modificabile da nessuno (nemmeno dall'esecutore) tranne che nel suo stato aperto/chiuso. Se l'esecutore ha scomposto il task in sotto-attività, la conferma parte quando risultano tutte chiuse con almeno una Completata; dopo un rifiuto le sotto-attività restano com'erano, e l'esecutore ne riapre o ne aggiunge una per poi completarla di nuovo.
+1. **Assegnazione** — l'esecutore ne diventa subito proprietario (può costruirci sotto un proprio sottoalbero privato); il committente continua a vederla, in sola lettura, e può negoziare via Messaggi.
+2. **Accettazione** — l'esecutore accetta o rifiuta la delega. Finché è in attesa, compare il simbolo 🙋🏻‍♂️ sia per l'esecutore che per il committente (anche risalendo, come indicatore, fino ai nodi antenati se l'albero è collassato).
+3. **Completamento e conferma** — quando l'esecutore chiude la foglia come Completato, non si chiude subito in via definitiva: il committente deve **confermarla** (chiusura definitiva) o **rifiutarla** (il task riapre, di nuovo attivo per l'esecutore). Anche questa attesa mostra 🙋🏻‍♂️, con la stessa propagazione verso la radice. Una volta confermato, il task non è più modificabile da nessuno (nemmeno dall'esecutore) tranne che nel suo stato aperto/chiuso. Se l'esecutore ha scomposto il task in sotto-attività, la conferma parte quando risultano tutte chiuse con almeno una Completata; dopo un rifiuto le sotto-attività restano com'erano, e l'esecutore ne riapre o ne aggiunge una per poi completarla di nuovo.
 
 Un task delegato non è mai eliminabile dal suo esecutore: solo un utente superuser può farlo.
 
@@ -156,7 +172,7 @@ Finché la delega è attiva e aperta, il committente non vede la progressione in
 
 ### Notifiche
 
-Il badge ⏰ (deadline superata) e, solo in Vista Foglie, ⚠️ (deadline entro 7 giorni) sono indicatori "live": riflettono semplicemente la data odierna, senza bisogno di essere confermati — spariscono da soli spostando la deadline o chiudendo il task. Il 🤝 segnala una delega o un completamento in attesa e resta finché non arriva una vera decisione (accetta/rifiuta, conferma/rifiuta completamento).
+Il badge ⏰ (deadline superata) e, solo in Vista Foglie, ⚠️ (deadline entro 7 giorni) sono indicatori "live": riflettono semplicemente la data odierna, senza bisogno di essere confermati — spariscono da soli spostando la deadline o chiudendo il task. Il 🙋🏻‍♂️ segnala una delega o un completamento in attesa e resta finché non arriva una vera decisione (accetta/rifiuta, conferma/rifiuta completamento).
 
 **Centro notifiche**: il proprio nome, in alto a destra, è un bottone con un pallino rosso che riporta il numero di notifiche da leggere. Cliccandolo si apre lo storico (data, mittente, messaggio, progetto radice), dalla più recente:
 
@@ -174,7 +190,7 @@ Il badge ⏰ (deadline superata) e, solo in Vista Foglie, ⚠️ (deadline entro
 | Esecutore | Il committente conferma il completamento | Completamento accettato |
 | Esecutore | Il committente rifiuta il completamento | Completamento rifiutato |
 | Esecutore | Il committente annulla una delega già accettata | Delega annullata |
-| Entrambi | L'altro aggiunge una nota | Nuovo messaggio |
+| Entrambi | L'altro scrive un messaggio | Nuovo messaggio |
 
 Se l'esecutore ha scomposto il task in sotto-attività, lo stato è quello che risulta dai figli: tutti chiusi con almeno uno Completato = completato, tutti Interrotti = interrotto; un nuovo figlio aperto lo riapre. La Quarantena non genera notifiche.
 
@@ -182,11 +198,17 @@ Modifiche consecutive: se l'esecutore modifica di nuovo lo stesso parametro (dea
 
 Decisioni in attesa: "Delega ricevuta" (delega o banana da accettare o rifiutare) e "Attività completata" (completamento da confermare o rifiutare) non si possono segnare come lette, né cliccandole né con "Segna tutte come già lette", finché la decisione non viene presa; a quel punto diventano lette da sole. Se passano 24 ore il messaggio diventa rosso. Se la decisione non serve più (delega ritirata, task riaperto) tornano notifiche normali.
 
-Cliccando sul messaggio la notifica diventa letta e si salta al task nell'Albero (nella vista Banane per una banana senza posto nell'Albero); la tendina resta aperta finché non si riclicca il nome, si cambia vista o si apre la Configurazione o il Gantt. In fondo, "Segna tutte come già lette". Su un database esistente vanno eseguite una tantum `python migrate_notifications.py` e `python migrate_branch_completion.py`.
+Cliccando sul messaggio la notifica diventa letta e si salta al task nell'Albero (nella vista Banane per una banana senza posto nell'Albero), aprendo la chat se è un nuovo messaggio; la tendina resta aperta finché non si riclicca il nome, si cambia vista o si apre la Configurazione o il Gantt. In fondo, "Segna tutte come già lette". Su un database esistente vanno eseguite una tantum `python migrate_notifications.py` e `python migrate_branch_completion.py`.
 
-### Tema chiaro/scuro
+### Impostazioni
 
-Dall'icona ⚙️ in alto a destra si sceglie fra tema Chiaro, Scuro o Automatico (segue le impostazioni del sistema) — preferenza salvata nel browser, non nell'account.
+Dall'icona ⚙️ in alto a destra si sceglie fra tema Chiaro, Scuro o Automatico (segue le impostazioni del sistema) — preferenza salvata nel browser, non nell'account. Dalla stessa finestra:
+
+- **Zoom** dell'interfaccia, dal 70% al 150% (salvato nel browser).
+- **Ordine delle foglie nell'Albero**: data di creazione, stato o data di scadenza. Si riordinano solo le foglie fra loro, i rami restano al loro posto.
+- **Visualizza task chiusi nell'Albero**: con "No" spariscono le foglie chiuse (completate, interrotte, in quarantena) e i rami interamente chiusi; restano in vista quelli che aspettano una decisione 🙋🏻‍♂️.
+
+Le opzioni dell'Albero e i filtri della vista Foglie (gruppo di stato, ordinamento, progetti spuntati) sono ricordati per ogni utente, sul browser in uso. Un progetto nuovo entra sempre spuntato.
 
 ## Gestione utenti (amministrazione)
 

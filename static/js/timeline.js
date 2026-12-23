@@ -5,6 +5,7 @@
 
 import { reload } from "./state.js";
 import { updateTask } from "./api.js";
+import { localRect, pointerX, pointerY } from "./zoom.js";
 
 export const BUCKET_WIDTH = { giorno: 70, settimana: 100, mese: 120, anno: 140 };
 export const PADDING = { giorno: 7, settimana: 2, mese: 2, anno: 1 };
@@ -429,7 +430,7 @@ export function attachBarHandleDrag(handle, edge, node, buckets, totalWidth, inn
     e.stopPropagation();
     markDragStart();
 
-    const innerLeft = inner.getBoundingClientRect().left;
+    const innerLeft = localRect(inner).left;
     const execDate = parseISO(node.execution_date);
     const deadlineDate = parseISO(node.deadline);
     const originalDate = edge === "left" ? execDate : deadlineDate;
@@ -438,7 +439,7 @@ export function attachBarHandleDrag(handle, edge, node, buckets, totalWidth, inn
     const tooltip = createDragTooltip();
 
     const onMouseMove = (moveEvent) => {
-      const x = Math.min(Math.max(moveEvent.clientX - innerLeft, 0), totalWidth - 1);
+      const x = Math.min(Math.max(pointerX(moveEvent) - innerLeft, 0), totalWidth - 1);
       let newDate = xToDate(buckets, x);
       if (edge === "left") {
         // la data di esecuzione può arrivare fino a coincidere con la deadline (mai oltre)
@@ -456,7 +457,7 @@ export function attachBarHandleDrag(handle, edge, node, buckets, totalWidth, inn
       bar.style.left = `${left + 1}px`;
       bar.style.width = `${Math.max(right - left - 2, 4)}px`;
 
-      updateDragTooltip(tooltip, newDate, moveEvent.clientX, moveEvent.clientY);
+      updateDragTooltip(tooltip, newDate, pointerX(moveEvent), pointerY(moveEvent));
       if (onDrag) onDrag();
     };
 
@@ -494,11 +495,11 @@ export function attachBarMoveDrag(handle, node, buckets, totalWidth, inner, bar,
     e.stopPropagation();
     markDragStart();
 
-    const innerLeft = inner.getBoundingClientRect().left;
+    const innerLeft = localRect(inner).left;
     const execDate = parseISO(node.execution_date);
     const deadlineDate = parseISO(node.deadline);
 
-    const startX = Math.min(Math.max(e.clientX - innerLeft, 0), totalWidth - 1);
+    const startX = Math.min(Math.max(pointerX(e) - innerLeft, 0), totalWidth - 1);
     const startDragDate = xToDate(buckets, startX);
 
     let currentExecDate = execDate;
@@ -507,7 +508,7 @@ export function attachBarMoveDrag(handle, node, buckets, totalWidth, inner, bar,
     const tooltip = createDragTooltip();
 
     const onMouseMove = (moveEvent) => {
-      const x = Math.min(Math.max(moveEvent.clientX - innerLeft, 0), totalWidth - 1);
+      const x = Math.min(Math.max(pointerX(moveEvent) - innerLeft, 0), totalWidth - 1);
       const dragDate = xToDate(buckets, x);
       const deltaDays = Math.round((dragDate - startDragDate) / MS_PER_DAY);
 
@@ -519,7 +520,7 @@ export function attachBarMoveDrag(handle, node, buckets, totalWidth, inner, bar,
       bar.style.left = `${left + 1}px`;
       bar.style.width = `${Math.max(right - left - 2, 4)}px`;
 
-      updateDragTooltipRange(tooltip, currentExecDate, currentDeadlineDate, moveEvent.clientX, moveEvent.clientY);
+      updateDragTooltipRange(tooltip, currentExecDate, currentDeadlineDate, pointerX(moveEvent), pointerY(moveEvent));
       if (onDrag) onDrag();
     };
 
