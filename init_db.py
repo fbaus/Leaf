@@ -175,6 +175,7 @@ CREATE TABLE notifications (
   task_title    TEXT NOT NULL,
   project_title TEXT NOT NULL,
   is_read       INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0,1)),
+  old_value     TEXT, -- deadline di partenza, per gli avvisi di deadline spostata
   created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE INDEX idx_notifications_user ON notifications(user_id, id);

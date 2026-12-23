@@ -2,6 +2,7 @@ import mimetypes
 import os
 import re
 from datetime import date, datetime, timedelta
+from functools import wraps
 
 from flask import Flask, g, jsonify, request, render_template, send_file, session
 from werkzeug.security import check_password_hash
@@ -58,11 +59,17 @@ NOTIFICATION_MESSAGES = {
     "deadline_anticipata": "Deadline anticipata",
     "attivita_completata": "Attività completata",
     "attivita_interrotta": "Attività interrotta",
+    "attivita_riaperta": "Attività riaperta",
     "completamento_accettato": "Completamento accettato",
     "completamento_rifiutato": "Completamento rifiutato",
     "nota": "Nuovo messaggio",
 }
 NOTIFICATIONS_LIMIT = 500  # quante, dalla più recente, ne mostra la tendina
+# avvisi che riguardano lo stesso parametro di un task: entro questa finestra dall'ultima
+# modifica dello stesso utente, la nuova notifica sostituisce la precedente
+NOTIFICATION_OVERWRITE_SECONDS = 30
+DEADLINE_NOTIFICATIONS = ("deadline_posticipata", "deadline_anticipata")
+STATE_NOTIFICATIONS = ("attivita_completata", "attivita_interrotta", "attivita_riaperta")
 
 # Vista "Carico di lavoro" (Fase 5): parametro medio unico per tutti gli utenti — non ancora
 # personalizzabile per esecutore, vedi CLAUDE.md/discussione di progetto per i piani futuri.
@@ -1063,7 +1070,7 @@ def notification_project_title(task, recipient_id):
     return row["title"] if row else task["title"]
 
 
-def notification_statements(task, recipient_id, sender_id, notification_type):
+def notification_statements(task, recipient_id, sender_id, notification_type, old_value=None):
     """Statement per registrare una notifica nella stessa transazione dell'azione che la
     causa. `task` va passato con committente/esecutore della delega di cui si parla (prima
     di un rifiuto, dopo una delega). Titolo e progetto sono copiati: lo storico resta
@@ -1072,34 +1079,123 @@ def notification_statements(task, recipient_id, sender_id, notification_type):
         return []
     return [(
         """
-        INSERT INTO notifications (user_id, sender_id, type, task_id, task_title, project_title)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO notifications (user_id, sender_id, type, task_id, task_title, project_title, old_value)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
         (recipient_id, sender_id, notification_type, task["id"], task["title"],
-         notification_project_title(task, recipient_id)),
+         notification_project_title(task, recipient_id), old_value),
     )]
+
+
+def recent_notification(task, types):
+    """L'avviso al committente sullo stesso parametro (`types`) ancora sovrascrivibile, cioè
+    generato dallo stesso esecutore da non più di NOTIFICATION_OVERWRITE_SECONDS."""
+    return query_one(
+        f"""
+        SELECT id, is_read, old_value FROM notifications
+        WHERE user_id = ? AND sender_id = ? AND task_id = ? AND type IN ({",".join("?" * len(types))})
+          AND created_at >= datetime('now', 'localtime', ?)
+        ORDER BY id DESC LIMIT 1
+        """,
+        [task["committente_user_id"], task["executor_user_id"], task["id"], *types,
+         f"-{NOTIFICATION_OVERWRITE_SECONDS} seconds"],
+    )
 
 
 def deadline_moved_statements(task, new_deadline):
     """Avviso al committente se la deadline di un task delegato viene posticipata o
     anticipata. Il mittente è sempre l'esecutore, anche quando lo spostamento risale da un
-    sotto-task ridelegato a terzi. Più spostamenti nello stesso verso (es. trascinando una
-    barra) aggiornano l'avviso non ancora letto invece di accumularne uno per volta."""
+    sotto-task ridelegato a terzi. Uno spostamento entro la finestra di sovrascrittura prende
+    il posto del precedente: se quello non era ancora stato letto il verso si calcola dalla
+    deadline di partenza (old_value), l'ultima nota al committente, così 10 -> 20 -> 19 resta
+    "posticipata" e 10 -> 20 -> 10 non lascia nulla."""
     if task["committente_user_id"] is None or not new_deadline or not task["deadline"]:
         return []
     if new_deadline == task["deadline"]:
         return []
-    notification_type = "deadline_posticipata" if new_deadline > task["deadline"] else "deadline_anticipata"
-    return [
-        (
-            "DELETE FROM notifications WHERE user_id = ? AND task_id = ? "
-            "AND type = ? AND is_read = 0",
-            (task["committente_user_id"], task["id"], notification_type),
-        ),
-        *notification_statements(
-            task, task["committente_user_id"], task["executor_user_id"], notification_type
-        ),
-    ]
+    statements = []
+    old_deadline = task["deadline"]
+    previous = recent_notification(task, DEADLINE_NOTIFICATIONS)
+    if previous is not None:
+        statements.append(("DELETE FROM notifications WHERE id = ?", (previous["id"],)))
+        if not previous["is_read"]:
+            old_deadline = previous["old_value"] or old_deadline
+    if new_deadline != old_deadline:
+        statements.extend(notification_statements(
+            task, task["committente_user_id"], task["executor_user_id"],
+            "deadline_posticipata" if new_deadline > old_deadline else "deadline_anticipata",
+            old_value=old_deadline,
+        ))
+    return statements
+
+
+def get_delegation_outcomes():
+    """Esito di ogni task delegato: STATUS_COMPLETATO / INTERROTTO / QUARANTENA, o None se è
+    ancora aperto. Una foglia ha il proprio; un ramo (l'esecutore l'ha scomposta) quello dei
+    figli, con la regola di resolve_dependency_status: tutti chiusi, COMPLETATO se almeno uno
+    lo è. In più, un ramo chiuso a mano vale il suo branch_closed_status e una quarantena
+    fra i figli resta distinta da "aperto", perché non deve generare notifiche."""
+    tasks = query_db(
+        """
+        SELECT id, title, parent_id, executor_parent_id, label, status, branch_closed_status,
+               committente_user_id, executor_user_id
+        FROM tasks
+        """
+    )
+    children_by_parent = {}
+    for t in tasks:
+        for pid in rollup_parents(t):
+            children_by_parent.setdefault(pid, []).append(t)
+
+    def outcome(task):
+        children = children_by_parent.get(task["id"])
+        if not children:
+            return task["status"] if task["label"] == "CHIUSO" else None
+        if task["branch_closed_status"] is not None:
+            return task["branch_closed_status"]
+        outcomes = {outcome(c) for c in children}
+        for result in (None, STATUS_QUARANTENA, STATUS_COMPLETATO):
+            if result in outcomes:
+                return result
+        return STATUS_INTERROTTO
+
+    return {t["id"]: (t, outcome(t)) for t in tasks if t["executor_user_id"] is not None}
+
+
+def notifies_outcome_changes(view):
+    """Decoratore per le route che possono cambiare l'esito di un task delegato, direttamente
+    o attraverso i suoi discendenti (chiudere l'ultimo figlio aperto completa il ramo,
+    aggiungerne uno lo riapre): confronta gli esiti prima e dopo e avvisa i committenti."""
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        before = get_delegation_outcomes()
+        response = view(*args, **kwargs)
+        statements = []
+        for task_id, (task, new) in get_delegation_outcomes().items():
+            old_task, old = before.get(task_id, (None, None))
+            if old_task is None or old == new or task["executor_user_id"] != old_task["executor_user_id"]:
+                continue
+            if new == STATUS_COMPLETATO:
+                notification_type = "attivita_completata"
+            elif new == STATUS_INTERROTTO:
+                notification_type = "attivita_interrotta"
+            elif new is None and old != STATUS_QUARANTENA:
+                notification_type = "attivita_riaperta"
+            else:
+                continue  # da/verso la quarantena: nessun avviso
+            # chi ha rifiutato il completamento sa già di averlo riaperto
+            if task["committente_user_id"] == current_user_id():
+                continue
+            previous = recent_notification(task, STATE_NOTIFICATIONS)
+            if previous is not None:
+                statements.append(("DELETE FROM notifications WHERE id = ?", (previous["id"],)))
+            statements.extend(notification_statements(
+                task, task["committente_user_id"], task["executor_user_id"], notification_type
+            ))
+        if statements:
+            execute_transaction(statements)
+        return response
+    return wrapper
 
 
 def recompute_rollup_dates(node_id):
@@ -1512,6 +1608,7 @@ def get_tasks():
 
 
 @app.route("/tasks", methods=["POST"])
+@notifies_outcome_changes
 def create_task():
     data = request.get_json() or {}
 
@@ -1602,6 +1699,7 @@ def create_task():
 
 
 @app.route("/tasks/<int:task_id>", methods=["PUT"])
+@notifies_outcome_changes
 def update_task(task_id):
     task = require_owned_task(task_id)
     if task is None:
@@ -1742,20 +1840,8 @@ def update_task(task_id):
     if dependency_ids is not None:
         statements.extend(replace_dependencies_statements(task_id, dependency_ids))
 
-    # avvisi al committente di un task delegato (centro notifiche)
+    # avviso al committente di un task delegato (quelli di stato: notifies_outcome_changes)
     statements.extend(deadline_moved_statements(task, new_dl))
-    if fields.get("completion_pending") and not task["completion_pending"]:
-        statements.extend(notification_statements(
-            task, task["committente_user_id"], current_user_id(), "attivita_completata"
-        ))
-    # interrotta: come foglia (status) o, se l'esecutore l'ha scomposta, come ramo chiuso
-    if any(
-        fields.get(key) == STATUS_INTERROTTO and task[key] != STATUS_INTERROTTO
-        for key in ("status", "branch_closed_status")
-    ):
-        statements.extend(notification_statements(
-            task, task["committente_user_id"], current_user_id(), "attivita_interrotta"
-        ))
 
     execute_transaction(statements)
 
@@ -1797,6 +1883,7 @@ def set_focus(task_id):
 
 
 @app.route("/tasks/<int:task_id>/parent", methods=["PATCH"])
+@notifies_outcome_changes
 def move_task(task_id):
     task = require_movable_task(task_id)
     if task is None:
@@ -1871,6 +1958,7 @@ def move_task(task_id):
 
 
 @app.route("/tasks/<int:task_id>", methods=["DELETE"])
+@notifies_outcome_changes
 def delete_task(task_id):
     task = get_task(task_id)
     if task is not None:
@@ -2090,6 +2178,7 @@ def accept_delegation_as_ticket(task_id):
 
 
 @app.route("/tasks/<int:task_id>/decline-delegation", methods=["POST"])
+@notifies_outcome_changes
 def decline_delegation(task_id):
     """Restituisce il task al committente: stessa transizione sia per il rifiuto di una
     delega non ancora accettata sia per l'interruzione volontaria di una già accettata —
@@ -2164,6 +2253,7 @@ def remove_dependency(task_id, dep_id):
 
 
 @app.route("/tasks/<int:task_id>/withdraw-delegation", methods=["POST"])
+@notifies_outcome_changes
 def withdraw_delegation(task_id):
     """Il committente ritira una delega (banana o normale) non ancora accettata, ad esempio
     fatta per sbaglio: il task torna una sua foglia normale, al suo posto, con le modifiche
@@ -2192,6 +2282,7 @@ def withdraw_delegation(task_id):
 
 
 @app.route("/tasks/<int:task_id>/cancel-delegation", methods=["POST"])
+@notifies_outcome_changes
 def cancel_delegation(task_id):
     """Il committente annulla una delega già accettata (banana o delega normale): il lavoro
     non serve più. L'esecutore non perde nulla: il task diventa un'attività sua personale,
@@ -2255,6 +2346,7 @@ def confirm_completion(task_id):
 
 
 @app.route("/tasks/<int:task_id>/reject-completion", methods=["POST"])
+@notifies_outcome_changes
 def reject_completion(task_id):
     """Il committente rifiuta il completamento segnato dall'esecutore: il task torna
     APERTO (stesso percorso generico di qualunque riapertura), di nuovo attivo per
@@ -2710,6 +2802,7 @@ def delete_checklist_item(item_id):
 
 
 @app.route("/tasks/<int:task_id>/checklist/convert-all", methods=["POST"])
+@notifies_outcome_changes
 def convert_all_checklist_items(task_id):
     """Trasforma TUTTA la checklist di un task in altrettanti nodi figlio, in un
     colpo solo (mai una trasformazione parziale: coerente con la regola di fondo

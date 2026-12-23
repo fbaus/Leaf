@@ -27,10 +27,15 @@ def main():
           task_title    TEXT NOT NULL,
           project_title TEXT NOT NULL,
           is_read       INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0,1)),
+          old_value     TEXT,
           created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
         )
         """
     )
+    # colonna arrivata dopo la prima versione della tabella
+    if "old_value" not in [r[1] for r in cursor.execute("PRAGMA table_info(notifications)")]:
+        cursor.execute("ALTER TABLE notifications ADD COLUMN old_value TEXT")
+        print("Colonna notifications.old_value aggiunta.")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, id)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_notifications_task ON notifications(task_id)")
     print("Tabella notifications già presente." if existed else "Tabella notifications creata.")

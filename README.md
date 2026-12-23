@@ -167,13 +167,18 @@ Il badge ⏰ (deadline superata) e, solo in Vista Foglie, ⚠️ (deadline entro
 | Committente | L'esecutore interrompe una delega già accettata | Delega interrotta |
 | Committente | La deadline di una delega viene posticipata | Deadline posticipata |
 | Committente | La deadline di una delega viene anticipata | Deadline anticipata |
-| Committente | L'esecutore chiude il task come Completato | Attività completata |
-| Committente | L'esecutore chiude il task come Interrotto | Attività interrotta |
+| Committente | Il task risulta Completato | Attività completata |
+| Committente | Il task risulta Interrotto | Attività interrotta |
+| Committente | Un task completato o interrotto viene riaperto | Attività riaperta |
 | Esecutore | Riceve una delega da accettare | Delega ricevuta |
 | Esecutore | Il committente conferma il completamento | Completamento accettato |
 | Esecutore | Il committente rifiuta il completamento | Completamento rifiutato |
 | Esecutore | Il committente annulla una delega già accettata | Delega annullata |
 | Entrambi | L'altro aggiunge una nota | Nuovo messaggio |
+
+Se l'esecutore ha scomposto il task in sotto-attività, lo stato è quello che risulta dai figli: tutti chiusi con almeno uno Completato = completato, tutti Interrotti = interrotto; un nuovo figlio aperto lo riapre. La Quarantena non genera notifiche.
+
+Modifiche consecutive: se l'esecutore modifica di nuovo lo stesso parametro (deadline o stato) entro 30 secondi, la nuova notifica sostituisce la precedente. Per la deadline il confronto è con quella di partenza: se ci torna, non resta alcuna notifica.
 
 Cliccando sul messaggio la notifica diventa letta e si salta al task nell'Albero (nella vista Banane per una banana senza posto nell'Albero); la tendina resta aperta finché non si riclicca il nome, si cambia vista o si apre la Configurazione o il Gantt. In fondo, "Segna tutte come già lette". Su un database esistente va eseguita una tantum `python migrate_notifications.py`.
 
