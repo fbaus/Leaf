@@ -330,14 +330,6 @@ function renderNode(node, searchText, tasksById) {
     row.appendChild(makeBadge("🍌", tooltip, null, "delegation-badge"));
   }
 
-  // il committente ha annullato la delega: il task è ora un'attività personale, l'avviso
-  // resta finché non si apre la Configurazione (vedi cancel_notice_from in app.py)
-  if (node.cancel_notice_username && node.owner_id === state.currentUser?.id) {
-    row.appendChild(makeBadge(
-      "🔔", `${node.cancel_notice_username} ha annullato la richiesta: apri la Configurazione`, null, "delegation-badge"
-    ));
-  }
-
   row.appendChild(title);
 
   // ramo marcato "chiuso" (branch_closed_status): i figli restano APERTO e invariati, sono
@@ -387,12 +379,6 @@ function renderNode(node, searchText, tasksById) {
       ? "Contiene un completamento in attesa di conferma"
       : "Contiene una delega in attesa di accettazione";
     row.appendChild(makeBadge("🤝", tooltip, null, "delegation-badge"));
-  }
-
-  // stessa idea di expired_descendant: un ramo collassato deve comunque segnalare che, in
-  // profondità, c'è una delega annullata dal committente ancora da vedere
-  if (node.notice_descendant) {
-    row.appendChild(makeBadge("🔔", "Contiene un'attività la cui delega è stata annullata", null, "delegation-badge"));
   }
 
   row.addEventListener("contextmenu", (e) => {

@@ -156,7 +156,7 @@ Finché la delega è attiva e aperta, il committente non vede la progressione in
 
 ### Notifiche
 
-Il badge ⏰ (deadline superata) e, solo in Vista Foglie, ⚠️ (deadline entro 7 giorni) sono indicatori "live": riflettono semplicemente la data odierna, senza bisogno di essere confermati — spariscono da soli spostando la deadline o chiudendo il task. Il 🤝 segnala una delega o un completamento in attesa e resta finché non arriva una vera decisione (accetta/rifiuta, conferma/rifiuta completamento). Il 🔔 avvisa l'ex esecutore che il committente ha annullato una delega già accettata, e si spegne aprendo la Configurazione.
+Il badge ⏰ (deadline superata) e, solo in Vista Foglie, ⚠️ (deadline entro 7 giorni) sono indicatori "live": riflettono semplicemente la data odierna, senza bisogno di essere confermati — spariscono da soli spostando la deadline o chiudendo il task. Il 🤝 segnala una delega o un completamento in attesa e resta finché non arriva una vera decisione (accetta/rifiuta, conferma/rifiuta completamento).
 
 **Centro notifiche**: il proprio nome, in alto a destra, è un bottone con un pallino rosso quando ci sono notifiche da leggere. Cliccandolo si apre lo storico (data, mittente, messaggio, progetto radice), dalla più recente:
 
@@ -166,8 +166,13 @@ Il badge ⏰ (deadline superata) e, solo in Vista Foglie, ⚠️ (deadline entro
 | Committente | L'esecutore rifiuta la delega | Delega rifiutata |
 | Committente | L'esecutore interrompe una delega già accettata | Delega interrotta |
 | Committente | La deadline di una delega viene posticipata | Deadline posticipata |
+| Committente | La deadline di una delega viene anticipata | Deadline anticipata |
 | Committente | L'esecutore chiude il task come Completato | Attività completata |
+| Committente | L'esecutore chiude il task come Interrotto | Attività interrotta |
 | Esecutore | Riceve una delega da accettare | Delega ricevuta |
+| Esecutore | Il committente conferma il completamento | Completamento accettato |
+| Esecutore | Il committente rifiuta il completamento | Completamento rifiutato |
+| Esecutore | Il committente annulla una delega già accettata | Delega annullata |
 | Entrambi | L'altro aggiunge una nota | Nuovo messaggio |
 
 Cliccando sul messaggio la notifica diventa letta e si salta al task nell'Albero (nella vista Banane per una banana senza posto nell'Albero); la tendina resta aperta finché non si riclicca il nome, si cambia vista o si apre la Configurazione o il Gantt. In fondo, "Segna tutte come già lette". Su un database esistente va eseguita una tantum `python migrate_notifications.py`.

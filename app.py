@@ -53,8 +53,13 @@ NOTIFICATION_MESSAGES = {
     "delega_accettata": "Delega accettata",
     "delega_rifiutata": "Delega rifiutata",
     "delega_interrotta": "Delega interrotta",
+    "delega_annullata": "Delega annullata",
     "deadline_posticipata": "Deadline posticipata",
+    "deadline_anticipata": "Deadline anticipata",
     "attivita_completata": "Attività completata",
+    "attivita_interrotta": "Attività interrotta",
+    "completamento_accettato": "Completamento accettato",
+    "completamento_rifiutato": "Completamento rifiutato",
     "nota": "Nuovo messaggio",
 }
 NOTIFICATIONS_LIMIT = 500  # quante, dalla più recente, ne mostra la tendina
@@ -1075,23 +1080,24 @@ def notification_statements(task, recipient_id, sender_id, notification_type):
     )]
 
 
-def deadline_postponed_statements(task, new_deadline):
-    """Avviso al committente se la deadline di un task delegato viene posticipata. Il mittente
-    è sempre l'esecutore, anche quando il rinvio risale da un sotto-task ridelegato a terzi.
-    Più rinvii di fila (es. trascinando una barra) aggiornano l'avviso non ancora letto
-    invece di accumularne uno per spostamento."""
+def deadline_moved_statements(task, new_deadline):
+    """Avviso al committente se la deadline di un task delegato viene posticipata o
+    anticipata. Il mittente è sempre l'esecutore, anche quando lo spostamento risale da un
+    sotto-task ridelegato a terzi. Più spostamenti nello stesso verso (es. trascinando una
+    barra) aggiornano l'avviso non ancora letto invece di accumularne uno per volta."""
     if task["committente_user_id"] is None or not new_deadline or not task["deadline"]:
         return []
-    if new_deadline <= task["deadline"]:
+    if new_deadline == task["deadline"]:
         return []
+    notification_type = "deadline_posticipata" if new_deadline > task["deadline"] else "deadline_anticipata"
     return [
         (
             "DELETE FROM notifications WHERE user_id = ? AND task_id = ? "
-            "AND type = 'deadline_posticipata' AND is_read = 0",
-            (task["committente_user_id"], task["id"]),
+            "AND type = ? AND is_read = 0",
+            (task["committente_user_id"], task["id"], notification_type),
         ),
         *notification_statements(
-            task, task["committente_user_id"], task["executor_user_id"], "deadline_posticipata"
+            task, task["committente_user_id"], task["executor_user_id"], notification_type
         ),
     ]
 
@@ -1120,14 +1126,14 @@ def recompute_rollup_dates(node_id):
         return  # nessun cambiamento: niente da propagare più in alto
 
     fields = {"execution_date": new_execution_date, "deadline": new_deadline}
-    # se questo nodo è la cima di una delega, un rinvio della deadline dovuto al rollup dei
+    # se questo nodo è la cima di una delega, uno spostamento della deadline dovuto al rollup dei
     # figli dell'esecutore deve avvisare il committente esattamente come un cambio diretto
     # (vedi update_task): una volta che il nodo delegato diventa un ramo, la sua deadline
     # cambia sempre e solo per questa via
     set_clause = ", ".join(f"{key} = ?" for key in fields)
     execute_transaction([
         (f"UPDATE tasks SET {set_clause} WHERE id = ?", (*fields.values(), node_id)),
-        *deadline_postponed_statements(node, new_deadline),
+        *deadline_moved_statements(node, new_deadline),
     ])
     for pid in rollup_parents(node):
         recompute_rollup_dates(pid)
@@ -1470,26 +1476,10 @@ def get_tasks():
             parent["expired_descendant"] = True
             pid = parent["parent_id"]
 
-    # stessa propagazione verso l'alto, questa volta per l'avviso "delega annullata dal
-    # committente" (cancel_notice_from) non ancora letto dall'ex esecutore: senza risalire
-    # fino alla radice resterebbe invisibile con l'albero collassato
-    for t in tasks:
-        t["notice_descendant"] = False
-    for t in tasks:
-        if t["owner_id"] != current_user_id() or t["cancel_notice_from"] is None:
-            continue
-        pid = t["parent_id"]
-        while pid is not None:
-            parent = tasks_by_id.get(pid)
-            if parent is None or parent["notice_descendant"]:
-                break
-            parent["notice_descendant"] = True
-            pid = parent["parent_id"]
-
     # stessa propagazione verso l'alto per le due fasi di attesa-decisione (delega da
-    # accettare, completamento da confermare): a differenza di notice_descendant sopra non
-    # serve filtrare per committente_user_id, perché tasks_by_id è già la sola porzione di
-    # albero visibile al viewer corrente (owner o committente) — la stessa logica copre
+    # accettare, completamento da confermare): non serve filtrare per
+    # committente_user_id, perché tasks_by_id è già la sola porzione di albero visibile al
+    # viewer corrente (owner o committente) — la stessa logica copre
     # quindi "sia lato committente che lato esecutore" senza bisogno di due varianti. Lato
     # esecutore in pratica non risale mai: il nodo delegato non ha un genitore visibile nel
     # suo result set (resta un "figlio orfano" trattato come radice), quindi il while sotto
@@ -1753,10 +1743,18 @@ def update_task(task_id):
         statements.extend(replace_dependencies_statements(task_id, dependency_ids))
 
     # avvisi al committente di un task delegato (centro notifiche)
-    statements.extend(deadline_postponed_statements(task, new_dl))
+    statements.extend(deadline_moved_statements(task, new_dl))
     if fields.get("completion_pending") and not task["completion_pending"]:
         statements.extend(notification_statements(
             task, task["committente_user_id"], current_user_id(), "attivita_completata"
+        ))
+    # interrotta: come foglia (status) o, se l'esecutore l'ha scomposta, come ramo chiuso
+    if any(
+        fields.get(key) == STATUS_INTERROTTO and task[key] != STATUS_INTERROTTO
+        for key in ("status", "branch_closed_status")
+    ):
+        statements.extend(notification_statements(
+            task, task["committente_user_id"], current_user_id(), "attivita_interrotta"
         ))
 
     execute_transaction(statements)
@@ -2198,8 +2196,8 @@ def cancel_delegation(task_id):
     """Il committente annulla una delega già accettata (banana o delega normale): il lavoro
     non serve più. L'esecutore non perde nulla: il task diventa un'attività sua personale,
     nello stesso stato e nella stessa posizione del suo albero (per una banana agganciata
-    quella che le aveva dato lui, altrimenti una radice), e riceve un avviso
-    (cancel_notice_from). Per il committente sparisce dall'albero e dalla vista Banane.
+    quella che le aveva dato lui, altrimenti una radice), e riceve una notifica; la prima
+    Configurazione aperta gli spiega cosa è successo (cancel_notice_from). Per il committente sparisce dall'albero e dalla vista Banane.
     Prima dell'accettazione non serve: il committente elimina semplicemente il task."""
     task = get_task(task_id)
     if task is None or task["committente_user_id"] != current_user_id():
@@ -2213,17 +2211,20 @@ def cancel_delegation(task_id):
 
     anchored = is_anchored_delegation(task)
     new_parent_id = task["executor_parent_id"] if anchored else task["parent_id"]
-    execute_db(
-        """
-        UPDATE tasks SET
-            parent_id = ?, executor_parent_id = NULL,
-            committente_user_id = NULL, executor_user_id = NULL,
-            delegation_status = NULL, delegation_notice = NULL, completion_pending = 0,
-            ticket_owner_id = NULL, cancel_notice_from = ?
-        WHERE id = ?
-        """,
-        (new_parent_id, current_user_id(), task_id),
-    )
+    execute_transaction([
+        (
+            """
+            UPDATE tasks SET
+                parent_id = ?, executor_parent_id = NULL,
+                committente_user_id = NULL, executor_user_id = NULL,
+                delegation_status = NULL, delegation_notice = NULL, completion_pending = 0,
+                ticket_owner_id = NULL, cancel_notice_from = ?
+            WHERE id = ?
+            """,
+            (new_parent_id, current_user_id(), task_id),
+        ),
+        *notification_statements(task, task["executor_user_id"], current_user_id(), "delega_annullata"),
+    ])
     if anchored:
         # il ramo del committente perde il figlio: torna foglia se vuoto, rollup ricalcolato
         after_child_removed(task["parent_id"])
@@ -2246,7 +2247,10 @@ def confirm_completion(task_id):
     task = get_task(task_id)
     if task is None or task["committente_user_id"] != current_user_id() or not task["completion_pending"]:
         return {"error": "Task non trovato"}, 404
-    execute_db("UPDATE tasks SET completion_pending = 0 WHERE id = ?", (task_id,))
+    execute_transaction([
+        ("UPDATE tasks SET completion_pending = 0 WHERE id = ?", (task_id,)),
+        *notification_statements(task, task["executor_user_id"], current_user_id(), "completamento_accettato"),
+    ])
     return {"status": "ok"}
 
 
@@ -2259,10 +2263,10 @@ def reject_completion(task_id):
     task = get_task(task_id)
     if task is None or task["committente_user_id"] != current_user_id() or not task["completion_pending"]:
         return {"error": "Task non trovato"}, 404
-    execute_db(
-        "UPDATE tasks SET label = 'APERTO', status = NULL, completion_pending = 0 WHERE id = ?",
-        (task_id,),
-    )
+    execute_transaction([
+        ("UPDATE tasks SET label = 'APERTO', status = NULL, completion_pending = 0 WHERE id = ?", (task_id,)),
+        *notification_statements(task, task["executor_user_id"], current_user_id(), "completamento_rifiutato"),
+    ])
     return {"status": "ok"}
 
 

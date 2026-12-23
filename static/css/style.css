@@ -1734,7 +1734,7 @@ td.leaf-title-cell:hover {
   top: calc(100% + 6px);
   right: 0;
   z-index: 500;
-  width: 560px;
+  width: 590px;
   max-width: calc(100vw - 40px);
   display: flex;
   flex-direction: column;
@@ -1755,7 +1755,7 @@ td.leaf-title-cell:hover {
 
 .notification-row {
   display: grid;
-  grid-template-columns: 8px 92px 100px 140px minmax(0, 1fr);
+  grid-template-columns: 8px 92px 100px 170px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   padding: 7px 12px;

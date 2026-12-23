@@ -1,6 +1,6 @@
 """Migrazione non distruttiva per il centro notifiche: crea la tabella notifications.
 
-Aggiunge soltanto (tabella nuova, indici): la versione precedente del codice continua a
+Aggiunge soltanto (tabella nuova, indici, avvisi di annullamento ancora da leggere): la versione precedente del codice continua a
 funzionare sul DB migrato. Rieseguibile senza errori, non interattiva.
 """
 
@@ -34,6 +34,27 @@ def main():
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, id)")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_notifications_task ON notifications(task_id)")
     print("Tabella notifications già presente." if existed else "Tabella notifications creata.")
+
+    # deleghe annullate dal committente e non ancora lette dall'ex esecutore: prima le
+    # segnalava il 🔔 sul task, che non c'è più. Solo se manca già la notifica
+    cursor.execute(
+        """
+        WITH RECURSIVE up(task_id, id, parent_id, title) AS (
+            SELECT id, id, parent_id, title FROM tasks WHERE cancel_notice_from IS NOT NULL
+            UNION
+            SELECT up.task_id, t.id, t.parent_id, t.title FROM tasks t JOIN up ON t.id = up.parent_id
+        )
+        INSERT INTO notifications (user_id, sender_id, type, task_id, task_title, project_title)
+        SELECT t.owner_id, t.cancel_notice_from, 'delega_annullata', t.id, t.title, up.title
+        FROM tasks t JOIN up ON up.task_id = t.id AND up.parent_id IS NULL
+        WHERE NOT EXISTS (
+            SELECT 1 FROM notifications n WHERE n.task_id = t.id AND n.type = 'delega_annullata'
+        )
+        """
+    )
+    # changes() e non rowcount, che con WITH ... INSERT vale sempre -1
+    recovered = cursor.execute("SELECT changes()").fetchone()[0]
+    print(f"Deleghe annullate non ancora lette riportate nel centro notifiche: {recovered}.")
 
     conn.commit()
     conn.close()
