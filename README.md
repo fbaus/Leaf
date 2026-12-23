@@ -75,7 +75,7 @@ Tutto il resto dell'app discende da queste regole:
 
 Tre viste principali, nella barra in alto:
 
-- **Albero** — la vista gerarchica completa: espandi/collassa i rami (anche tutti insieme, con "Espandi tutto"/"Collassa tutto"), trascina un nodo per spostarlo, cerca per titolo o descrizione (espande automaticamente i rami con un risultato dentro), apri i Messaggi di ciascun nodo nel pannello laterale.
+- **Albero** — la vista gerarchica completa: espandi/collassa i rami (anche tutti insieme, con "Espandi tutto"/"Collassa tutto"), trascina un nodo per spostarlo, cerca per titolo o descrizione (espande automaticamente i rami con un risultato dentro), apri i Messaggi di ciascun nodo nel pannello laterale. Accanto al nome di ogni progetto c'è il numero di task chiusi sul totale, es. (3/10): contano solo le foglie, a qualunque profondità, e valgono come chiuse le Completate, le Interrotte, quelle in Quarantena e tutte quelle dentro un ramo chiuso.
 - **Foglie** — una tabella piatta di tutte le foglie (mai i rami), ordinabile per colonna e filtrabile per progetto e per stato con i pulsanti rapidi in alto: **FOCUS** (solo il task in focus), **OPERATIVE** (Attivo, In ritardo, Bloccato, Dipendente), **PROGRAMMATE** (Pianificato, Dipendente, Delegato), **APERTE** (tutti gli stati non chiusi), **DA VALUTARE** (Quarantena), **TUTTE**.
 - **Carico di lavoro** — per ogni utente registrato, l'elenco dei task delegati a lui (o dei propri progetti con codice) con il carico di lavoro odierno aggregato — utile prima di assegnare un nuovo task a un collega.
 

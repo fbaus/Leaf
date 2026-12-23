@@ -78,6 +78,20 @@ function siblingsToShow(siblings) {
   return sortLeaves(siblings.filter(isVisibleInTree));
 }
 
+// foglie chiuse e totali di un progetto, su tutto il sottoalbero: non dipende dalla ricerca né
+// dall'opzione che nasconde i task chiusi. Dentro un ramo marcato chiuso contano tutte come
+// chiuse, come in isVisibleInTree
+function countLeaves(node, inClosedBranch = false) {
+  if (isTreeLeaf(node)) {
+    return { closed: inClosedBranch || CLOSED_STATUSES.has(node.status) ? 1 : 0, total: 1 };
+  }
+  const closedBranch = inClosedBranch || !!node.branch_closed_status;
+  return node.children.reduce((sum, child) => {
+    const { closed, total } = countLeaves(child, closedBranch);
+    return { closed: sum.closed + closed, total: sum.total + total };
+  }, { closed: 0, total: 0 });
+}
+
 function statusBadge(node) {
   if (node.status) {
     const meta = STATUS_META[node.status];
@@ -294,7 +308,7 @@ function missingEstimateOnCodedProject(node) {
   );
 }
 
-function renderNode(node, searchText) {
+function renderNode(node, searchText, isProject = false) {
   const isOwner = node.owner_id === state.currentUser?.id;
   const li = document.createElement("li");
   li.dataset.nodeId = node.id;
@@ -388,6 +402,11 @@ function renderNode(node, searchText) {
   }
 
   row.appendChild(title);
+
+  if (isProject && hasChildren) {
+    const { closed, total } = countLeaves(node);
+    row.appendChild(makeBadge(`(${closed}/${total})`, `Task chiusi: ${closed} su ${total}`, null, "project-progress"));
+  }
 
   // ramo marcato "chiuso" (branch_closed_status): i figli restano APERTO e invariati, sono
   // solo nascosti in Foglie finché non si riapre il ramo — il badge qui è l'unico indizio
@@ -560,7 +579,7 @@ function ensureDoubleClickConfig(container) {
   container.dataset.dblclickReady = "true";
   container.addEventListener("click", (e) => {
     const row = e.target.closest(".tree-row");
-    if (!row || !(e.target === row || e.target.classList.contains("node-title"))) return;
+    if (!row || !(e.target === row || e.target.matches(".node-title, .project-progress"))) return;
     const li = row.closest("li[data-node-id]");
     if (!li) return; // riga radice dell'utente
     const now = Date.now();
@@ -603,7 +622,7 @@ export function renderTree(container) {
   childrenUl.className = "tree-children";
   siblingsToShow(tree)
     .filter((n) => !searchText || subtreeMatches(n, searchText))
-    .forEach((n) => childrenUl.appendChild(renderNode(n, searchText)));
+    .forEach((n) => childrenUl.appendChild(renderNode(n, searchText, true)));
 
   const ul = document.createElement("ul");
   ul.className = "tree-root";

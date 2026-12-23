@@ -360,6 +360,12 @@ li {
   white-space: nowrap;
 }
 
+.project-progress {
+  margin-left: 8px;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
 .node-title.selected-node {
   font-weight: bold;
   text-decoration: underline;
