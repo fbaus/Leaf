@@ -210,6 +210,8 @@ Dall'icona ⚙️ in alto a destra si sceglie fra tema Chiaro, Scuro o Automatic
 
 Le opzioni dell'Albero e i filtri della vista Foglie (gruppo di stato, ordinamento, progetti spuntati) sono ricordati per ogni utente, sul browser in uso. Un progetto nuovo entra sempre spuntato.
 
+In fondo alla finestra è scritta la **versione di Leaf** in uso; cosa cambia da una all'altra è in [CHANGELOG.md](CHANGELOG.md).
+
 ## Gestione utenti (amministrazione)
 
 Non esiste ancora un'interfaccia di amministrazione: si usa `manage_users.py` da terminale.

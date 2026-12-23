@@ -19,6 +19,7 @@ anche sul DB già migrato.
 import ctypes
 import glob
 import os
+import re
 import subprocess
 import sys
 import time
@@ -78,6 +79,17 @@ def esegui(cmd, controlla=True, silenzioso=False):
 
 def git(*args, controlla=True, silenzioso=False):
     return esegui(["git", *args], controlla=controlla, silenzioso=silenzioso)
+
+
+def versione_leaf():
+    """Numero di versione del codice ora su disco. Si legge il file invece di importarlo:
+    cambia durante l'aggiornamento, e nelle versioni più vecchie non esiste."""
+    try:
+        with open(os.path.join(BASE_DIR, "version.py"), encoding="utf-8") as f:
+            trovata = re.search(r'^VERSION = "(.+)"', f.read(), re.MULTILINE)
+    except OSError:
+        trovata = None
+    return trovata.group(1) if trovata else "non numerata"
 
 
 def servizio(azione):
@@ -140,9 +152,11 @@ def main():
     esegui([sys.executable, "backup_db.py"])
 
     versione_precedente = git("rev-parse", "HEAD", silenzioso=True).stdout.strip()
+    numero_precedente = versione_leaf()
     if nuovi:
         titolo("Scarico gli aggiornamenti")
         git("merge", "--ff-only", "@{u}")
+        print(f"   versione di Leaf: {numero_precedente} -> {versione_leaf()}")
 
     titolo(f"Fermo il servizio {SERVICE}")
     servizio("Stop")
@@ -165,7 +179,7 @@ def main():
 
     titolo("FATTO")
     git("log", "--oneline", "-1")
-    print("   Leaf è aggiornato e in funzione.")
+    print(f"   Leaf {versione_leaf()} è aggiornato e in funzione.")
 
 
 if __name__ == "__main__":

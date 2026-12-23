@@ -9,6 +9,7 @@ from werkzeug.security import check_password_hash
 from config import hash_api_token, load_secret_key
 from database import query_db, query_one, execute_db, execute_transaction
 from leaf_mcp_server import MCP_ENDPOINT, mcp_bp
+from version import VERSION, VERSION_DATE
 
 # Su alcune installazioni Windows il registro di sistema associa .js/.css a un
 # Content-Type sbagliato (es. text/plain): i browser rifiutano di eseguire
@@ -124,7 +125,7 @@ DEADLINE_APPROACHING_SQL = """
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", version=VERSION, version_date=VERSION_DATE)
 
 
 # ---------------------------------------------------------------------------

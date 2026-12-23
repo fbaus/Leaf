@@ -1985,6 +1985,12 @@ td.leaf-title-cell:hover {
   text-align: center;
 }
 
+#settings-version {
+  margin: 12px 0 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
 #settings-box .checkbox-label {
   margin-bottom: 6px !important;
 }
