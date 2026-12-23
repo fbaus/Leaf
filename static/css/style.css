@@ -219,7 +219,7 @@ body:not([data-view="ticket"]) .ticket-only {
   display: none;
 }
 
-/* nella vista ALBERO il pannello note (a destra) occupa fino a metà schermo, salvo
+/* nella vista ALBERO il pannello Messaggi (a destra) occupa fino a metà schermo, salvo
    ridimensionamento manuale via #panel-resize-handle (applicato inline da main.js) */
 body[data-view="albero"] #side-panel,
 body[data-view="ticket"] #side-panel {
@@ -425,9 +425,7 @@ th, td {
 /* nella tabella FOGLIE la cella ospita anche i tag dipendenze (stesso stile del badge
    "ramo") accanto al titolo: qui il click "vai all'albero" e la sottolineatura al passaggio
    del mouse valgono solo per il testo (.leaf-title-text), non per tutta la cella, altrimenti
-   passando sui tag si sottolineerebbe anche il titolo. Il selettore per tag-elemento (più
-   specifico della sola classe) lascia intatto l'altro uso di .leaf-title-cell, un semplice
-   <span> nel pannello note (render_notes.js) senza questa struttura interna */
+   passando sui tag si sottolineerebbe anche il titolo. */
 td.leaf-title-cell {
   cursor: default;
 }
@@ -1111,57 +1109,51 @@ td.leaf-title-cell:hover {
   height: 1px;
 }
 
-/* ---------- note ---------- */
+/* ---------- messaggi ---------- */
 
-/* stesso motivo di .view-btn.active più sopra: blu fisso, non a variabile */
-.add-note-btn {
-  display: block;
-  margin-bottom: 14px;
-  padding: 6px 14px;
-  border: 1px solid #1565c0;
-  background: #1565c0;
-  color: white;
-  border-radius: 4px;
-  font-weight: bold;
+/* occupa tutta l'altezza di #side-panel: scorre solo la lista, intestazione e casella di
+   scrittura restano sempre in vista */
+.messages-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding-left: 6px;
 }
 
-.confirm-box.note-modal-box {
-  width: auto;
-  max-width: 95vw;
-}
-
-.note-modal-box h3 {
-  margin-top: 0;
-}
-
-.note-modal-textarea {
-  display: block;
-  max-width: 100%;
-  font: inherit;
-  margin-bottom: 10px;
-  resize: vertical;
-}
-
-.note-card {
-  margin-bottom: 20px;
-}
-
-.note-card-header {
+.messages-header {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
+  gap: 8px;
+  flex-shrink: 0;
+  margin-bottom: 8px;
 }
 
-.note-node-title {
-  font-weight: bold;
-  font-size: 14px;
+.messages-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.notes-search-box {
+.messages-subtitle {
+  margin: -6px 0 8px;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.messages-icon-btn {
+  flex-shrink: 0;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+}
+
+.messages-search-box {
   display: block;
+  flex-shrink: 0;
   width: 100%;
-  box-sizing: border-box;
   padding: 5px 7px;
   margin-bottom: 8px;
   border: 1px solid var(--color-border);
@@ -1169,69 +1161,363 @@ td.leaf-title-cell:hover {
   font: inherit;
 }
 
-.note-history-empty {
-  color: var(--color-text-faint);
-  margin: 0;
+.messages-search-box.hidden,
+.message-reply-bar.hidden {
+  display: none;
 }
 
-.note-entry-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+.messages-empty {
+  color: var(--color-text-muted);
+  margin: 8px 0;
 }
 
-.note-entry-row {
+/* elenco delle chat di un ramo */
+.chat-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.chat-row {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 8px;
+  border: none;
+  border-top: 1px solid var(--color-border-light);
+  border-radius: 0;
+  background: none;
+  text-align: left;
 }
 
-/* pulsanti matita/espandi: sempre visibili, a sinistra della casella */
-.note-entry-controls {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  flex-shrink: 0;
-  padding-top: 2px;
+.chat-row:hover {
+  background: var(--color-bg-hover);
 }
 
-.note-entry-edit-btn,
-.note-entry-expand-btn {
-  border: 1px solid var(--color-border);
-  background: var(--color-bg-alt);
-  border-radius: 4px;
-  font-size: 12px;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  cursor: pointer;
-}
-
-/* ogni nota è una casella a sé, ridimensionabile solo in verticale, larghezza sempre
-   quella disponibile; altezza iniziale = minimo fra il testo e ~10 righe (JS) */
-.note-entry-box {
+.chat-row-main {
   flex: 1;
   min-width: 0;
-  border: 1px solid var(--color-border-lighter);
-  border-radius: 6px;
-  padding: 6px 8px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  resize: vertical;
-  box-sizing: border-box;
 }
 
-.note-entry-date {
+.chat-row-title,
+.chat-row-preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-row-title {
+  font-weight: bold;
+  font-size: 14px;
+}
+
+.chat-row-preview,
+.chat-row-date {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+.chat-row-date {
+  flex-shrink: 0;
+  line-height: 20px;
+}
+
+/* chat di un nodo */
+.message-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 8px 8px 0;
+}
+
+.message-day {
+  text-align: center;
   font-size: 11px;
-  color: var(--color-text-faint);
+  color: var(--color-text-muted);
+  margin: 12px 0 8px;
+}
+
+.message-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+
+.message-row.mine {
+  align-items: flex-end;
+}
+
+.message-meta {
+  font-size: 11px;
+  color: var(--color-text-muted);
+  margin: 0 4px 2px;
+}
+
+/* fumetti: colori fissi, uguali nei due temi (come quelli di stato) — verde foglia chiaro i
+   propri, grigio chiaro quelli degli altri, sempre con testo scuro */
+.message-bubble {
+  position: relative;
+  max-width: 85%;
+  padding: 7px 11px;
+  border-radius: 12px;
+  background: #e8e8e8;
+  color: #1a1a1a;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.message-row.other .message-bubble {
+  border-top-left-radius: 3px;
+}
+
+.message-row.mine .message-bubble {
+  background: #d3ebbd;
+  border-top-right-radius: 3px;
+}
+
+.message-bubble.deleted {
+  font-style: italic;
+  color: #555555;
+}
+
+.message-bubble.editing {
+  width: 85%;
+}
+
+.message-row.flash .message-bubble {
+  outline: 2px solid #1565c0;
+}
+
+.message-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+
+.message-bubble .note-link {
+  color: #1565c0;
+}
+
+.message-forwarded {
+  font-size: 11px;
+  font-style: italic;
+  color: #555555;
   margin-bottom: 3px;
 }
 
-.note-entry-text {
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-size: 13px;
-  line-height: 1.5;
+.message-quote {
+  display: block;
+  width: 100%;
+  margin-bottom: 5px;
+  padding: 3px 8px;
+  border: none;
+  border-left: 3px solid #558b2f;
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.55);
+  color: #333333;
+  font-size: 12px;
+  text-align: left;
+}
+
+.message-quote b,
+.message-quote span,
+.message-reply-text b,
+.message-reply-text span {
+  display: block;
+}
+
+.message-quote span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.message-more-btn {
+  display: block;
+  margin-top: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #1565c0;
+  font-size: 12px;
+}
+
+/* nuvoletta delle azioni: compare passando sul messaggio (o arrivandoci da tastiera) */
+.message-toolbar {
+  position: absolute;
+  bottom: calc(100% - 6px);
+  left: 6px;
+  z-index: 1;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg-panel);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.message-row.mine .message-toolbar {
+  left: auto;
+  right: 6px;
+}
+
+.message-bubble:hover .message-toolbar,
+.message-toolbar:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.message-toolbar button {
+  width: 26px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.message-toolbar button:hover {
+  background: var(--color-bg-hover);
+}
+
+.message-edit {
+  display: block;
+  width: 100%;
+  padding: 5px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  font: inherit;
+  resize: none;
+}
+
+.message-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.message-compose {
+  flex-shrink: 0;
+  padding: 8px 0 2px;
+  border-top: 1px solid var(--color-border-light);
+}
+
+.message-reply-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border-left: 3px solid #558b2f;
+  background: var(--color-bg-alt);
+  font-size: 12px;
+}
+
+.message-reply-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.message-reply-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-reply-cancel {
+  padding: 0 4px;
+  border: none;
+  background: none;
+}
+
+.message-compose-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.message-input {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font: inherit;
+  resize: none;
+}
+
+/* verde fisso, non a variabile: testo bianco leggibile in entrambi i temi */
+.message-send-btn {
+  flex-shrink: 0;
+  width: 40px;
+  height: 36px;
+  padding: 0;
+  border-color: #33691e;
+  border-radius: 8px;
+  background: #33691e;
+  color: white;
+}
+
+.message-toast {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1300;
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: #333333;
+  color: white;
+}
+
+.confirm-box.forward-box {
+  width: 440px;
+}
+
+.forward-box h3 {
+  margin-top: 0;
+}
+
+.forward-list {
+  height: 320px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.forward-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 6px;
+  border: none;
+  border-top: 1px solid var(--color-border-light);
+  border-radius: 0;
+  background: none;
+  text-align: left;
+}
+
+.forward-row:hover {
+  background: var(--color-bg-hover);
+}
+
+.forward-project {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--color-text-muted);
 }
 
 .note-search-highlight {
@@ -1244,19 +1530,6 @@ td.leaf-title-cell:hover {
   color: var(--color-accent);
   cursor: pointer;
   text-decoration: underline;
-}
-
-.note-entry-edit {
-  width: 100%;
-  box-sizing: border-box;
-  font: inherit;
-  resize: vertical;
-  margin-bottom: 4px;
-}
-
-.note-entry-save-btn {
-  font-size: 12px;
-  padding: 2px 8px;
 }
 
 .confirm-box.image-preview-box {

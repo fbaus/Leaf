@@ -10,10 +10,10 @@ import {
 } from "./utils.js";
 import { deleteTask } from "./api.js";
 import { openEditModal } from "./modal.js";
-import { renderNotesSidePanel } from "./render_notes.js";
+import { renderMessagesPanel } from "./render_messages.js";
 import { showContextMenu } from "./context_menu.js";
 import { showConfirmDialog } from "./confirm_dialog.js";
-import { jumpToTree } from "./navigate.js";
+import { jumpToTree, openChat } from "./navigate.js";
 
 // stesso doppio-conferma di render_tree.js (nessuna eliminazione, di ticket o altro, con un
 // solo click)
@@ -96,13 +96,13 @@ function renderTable(mainPanel, tickets) {
     titleRow.className = "leaf-title-row";
     const titleText = document.createElement("span");
     titleText.className = "leaf-title-text";
-    if (state.selectedNoteNodeId === node.id) titleText.classList.add("selected-node");
+    if (state.selectedNodeId === node.id) titleText.classList.add("selected-node");
     titleText.textContent = node.title;
-    titleText.title = "Clic: leggi/scrivi le note di questa banana";
+    titleText.title = "Clic: leggi/scrivi i messaggi di questa banana";
     // niente jumpToTree qui: un ticket non ha antenati visibili al committente, non c'è
-    // un posto nell'Albero dove "saltare" — si apre invece il pannello note di questa vista
+    // un posto nell'Albero dove "saltare" — si apre invece il pannello Messaggi di questa vista
     titleText.onclick = () => {
-      state.selectedNoteNodeId = node.id;
+      openChat(node.id);
       rerender();
     };
     titleRow.appendChild(titleText);
@@ -163,7 +163,7 @@ function renderTable(mainPanel, tickets) {
 
   if (tickets.length === 0) {
     const empty = document.createElement("p");
-    empty.className = "note-history-empty";
+    empty.className = "messages-empty";
     empty.textContent = "Nessuna banana lanciata.";
     mainPanel.appendChild(empty);
     return;
@@ -189,5 +189,5 @@ export function renderTicket(mainPanel, sidePanel, sideFocus) {
     .sort((a, b) => b.id - a.id);
 
   renderTable(mainPanel, tickets);
-  renderNotesSidePanel(sidePanel, sideFocus);
+  renderMessagesPanel(sidePanel, sideFocus);
 }

@@ -73,20 +73,29 @@ export function fetchAncestors(id) {
   return fetch(`/tasks/${id}/ancestors`).then(handle);
 }
 
-export function fetchNotes(taskId) {
-  return fetch(`/notes/${taskId}`).then(handle);
+export function fetchMessages(taskId) {
+  return fetch(`/tasks/${taskId}/messages`).then(handle);
 }
 
-export function addNote(taskId, text) {
-  return postJson(`/notes/${taskId}`, "POST", { text });
+// i nodi del sottoalbero che hanno messaggi, con l'ultimo di ciascuno
+export function fetchChats(taskId) {
+  return fetch(`/tasks/${taskId}/chats`).then(handle);
 }
 
-export function updateNote(noteId, text) {
-  return postJson(`/notes/${noteId}`, "PUT", { text });
+export function addMessage(taskId, text, replyToId = null) {
+  return postJson(`/tasks/${taskId}/messages`, "POST", { text, reply_to_id: replyToId });
 }
 
-export function fetchNotesSubtree(taskId) {
-  return fetch(`/tasks/${taskId}/notes-subtree`).then(handle);
+export function updateMessage(messageId, text) {
+  return postJson(`/messages/${messageId}`, "PUT", { text });
+}
+
+export function deleteMessage(messageId) {
+  return fetch(`/messages/${messageId}`, { method: "DELETE" }).then(handle);
+}
+
+export function forwardMessage(messageId, taskId) {
+  return postJson(`/messages/${messageId}/forward`, "POST", { task_id: taskId });
 }
 
 export function openNotePath(path) {

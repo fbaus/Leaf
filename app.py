@@ -203,7 +203,7 @@ def get_owned_planning_block(block_id):
 
 def require_visible_task(task_id):
     """Come require_owned_task, ma include anche il committente di un task delegato
-    (sola lettura + Note): usata solo dove la visibilità del committente deve estendersi
+    (sola lettura + Messaggi): usata solo dove la visibilità del committente deve estendersi
     oltre il filtro owner-only standard."""
     task = get_task(task_id)
     if task is None or (task["owner_id"] != current_user_id() and task["committente_user_id"] != current_user_id()):
@@ -249,13 +249,18 @@ def require_movable_task(task_id):
     return task if task["owner_id"] == current_user_id() else None
 
 
-def get_visible_note(note_id):
+def get_visible_message(message_id):
+    """Il messaggio, se il suo task è visibile all'utente (owner o committente) e se non è
+    stato eliminato."""
     return query_one(
         """
-        SELECT n.* FROM notes n JOIN tasks t ON t.id = n.task_id
-        WHERE n.id = ? AND (t.owner_id = ? OR t.committente_user_id = ?)
+        SELECT m.*, COALESCE(u.username, m.author_name, '?') AS author
+        FROM messages m
+        JOIN tasks t ON t.id = m.task_id
+        LEFT JOIN users u ON u.id = m.author_id
+        WHERE m.id = ? AND m.deleted_at IS NULL AND (t.owner_id = ? OR t.committente_user_id = ?)
         """,
-        [note_id, current_user_id(), current_user_id()],
+        [message_id, current_user_id(), current_user_id()],
     )
 
 
@@ -2066,7 +2071,7 @@ def delete_task(task_id):
 
     # una banana agganciata ancora in attesa non è figlia (via parent_id) di nessun nodo
     # dell'esecutore, quindi il CASCADE la prende solo dal ramo del committente, come
-    # serve. ON DELETE CASCADE elimina automaticamente sotto-albero, note e dipendenze
+    # serve. ON DELETE CASCADE elimina automaticamente sotto-albero, messaggi e dipendenze
     execute_db("DELETE FROM tasks WHERE id = ?", (task_id,))
 
     # un genitore (uno per albero, per una banana agganciata) che ha appena perso il suo
@@ -2485,7 +2490,7 @@ def read_all_notifications():
 # ---------------------------------------------------------------------------
 # Vista "Carico di lavoro" (Fase 5) — unico endpoint che deliberatamente non è owner/
 # committente-scoped: chiunque loggato vede, di chiunque altro, titolo/date/status/stima
-# dei SOLI task con un codice progetto (aziendali), mai descrizione/note/dipendenze/
+# dei SOLI task con un codice progetto (aziendali), mai descrizione/messaggi/dipendenze/
 # checklist. I task personali (senza codice) restano privati come ovunque nell'app, anche
 # per l'utente stesso — vedi discussione di progetto.
 # ---------------------------------------------------------------------------
@@ -2602,102 +2607,163 @@ def get_workload():
 
 
 # ---------------------------------------------------------------------------
-# Notes API
+# Messaggi API — la chat di un nodo, condivisa fra committente ed esecutore se è delegato
 # ---------------------------------------------------------------------------
 
-@app.route("/notes/<int:task_id>", methods=["GET"])
-def get_notes(task_id):
-    if require_visible_task(task_id) is None:
-        return {"error": "Task non trovato"}, 404
-    notes = query_db(
-        """
-        SELECT id, task_id, note_date, text, updated_at
-        FROM notes
-        WHERE task_id = ?
-        ORDER BY note_date
-        """,
-        [task_id],
+# il task richiesto e i suoi discendenti (parametri: task_id, utente)
+MESSAGES_SUBTREE_SQL = """
+    WITH RECURSIVE subtree(id, owner_id) AS (
+        SELECT id, owner_id FROM tasks WHERE id = ?
+        UNION
+        SELECT t.id, t.owner_id FROM tasks t
+        JOIN subtree s ON t.parent_id = s.id OR t.executor_parent_id = s.id
+        -- si ferma ai confini di ownership: un nodo delegato può avere discendenti
+        -- di un altro owner (creati dall'esecutore), mai visibili a chi ha chiesto
+        -- il sottoalbero se non è lui stesso quell'owner
+        WHERE s.owner_id = ?
     )
-    return jsonify(notes)
+"""
 
 
-@app.route("/notes/<int:task_id>", methods=["POST"])
-def add_note(task_id):
-    data = request.get_json() or {}
-    text = data.get("text")
+def message_text_from_request():
+    text = (request.get_json() or {}).get("text")
+    return text.strip() if isinstance(text, str) else ""
 
-    if not text or not text.strip():
-        return {"error": "Nota vuota"}, 400
 
-    task = require_visible_task(task_id)
-    if task is None:
-        return {"error": "Task non trovato"}, 404
-
-    # il nome utente accanto alla data serve a distinguere chi ha scritto cosa quando più
-    # persone (committente/esecutore di un task delegato) leggono e scrivono le stesse note
-    stamped_text = f"[{datetime.now().strftime('%d/%m/%Y %H:%M:%S')} {current_username()}] {text.strip()}"
-
-    # su un task delegato l'altra parte (committente o esecutore) viene avvisata
+def new_message_statements(task, text, reply_to_id=None, forwarded_from=None):
+    """Il messaggio e, su un task delegato, l'avviso all'altra parte (committente o esecutore)."""
     recipient_id = (
         task["executor_user_id"] if task["committente_user_id"] == current_user_id() else task["committente_user_id"]
     )
-    execute_transaction([(
-        """
-        INSERT INTO notes (task_id, note_date, text)
-        VALUES (?, date('now', 'localtime'), ?)
-        ON CONFLICT(task_id, note_date)
-        DO UPDATE SET
-            text = excluded.text || char(10)||char(10)||char(10)||char(10)||char(10) || notes.text,
-            updated_at = datetime('now', 'localtime')
-        """,
-        (task_id, stamped_text),
-    ), *notification_statements(task, recipient_id, current_user_id(), "nota")])
+    return [(
+        "INSERT INTO messages (task_id, author_id, text, reply_to_id, forwarded_from) VALUES (?, ?, ?, ?, ?)",
+        (task["id"], current_user_id(), text, reply_to_id, forwarded_from),
+    ), *notification_statements(task, recipient_id, current_user_id(), "nota")]
 
+
+@app.route("/tasks/<int:task_id>/messages", methods=["GET"])
+def get_messages(task_id):
+    """I messaggi del task, dal più vecchio; con ?subtree=1 anche quelli dei discendenti."""
+    if require_visible_task(task_id) is None:
+        return {"error": "Task non trovato"}, 404
+    if request.args.get("subtree") == "1":
+        prefix, where, params = MESSAGES_SUBTREE_SQL, "m.task_id IN (SELECT id FROM subtree)", [task_id, current_user_id()]
+    else:
+        prefix, where, params = "", "m.task_id = ?", [task_id]
+    rows = query_db(
+        f"""
+        {prefix}
+        SELECT m.id, m.task_id, m.author_id, COALESCE(u.username, m.author_name, '?') AS author,
+               m.text, m.created_at, m.edited_at IS NOT NULL AS edited, m.deleted_at IS NOT NULL AS deleted,
+               m.forwarded_from, m.reply_to_id,
+               COALESCE(ru.username, r.author_name, '?') AS reply_author,
+               substr(r.text, 1, 300) AS reply_text, r.deleted_at IS NOT NULL AS reply_deleted
+        FROM messages m
+        LEFT JOIN users u ON u.id = m.author_id
+        LEFT JOIN messages r ON r.id = m.reply_to_id
+        LEFT JOIN users ru ON ru.id = r.author_id
+        WHERE {where}
+        ORDER BY m.created_at, m.id
+        """,
+        params,
+    )
+    for row in rows:
+        reply = {
+            "id": row["reply_to_id"], "author": row.pop("reply_author"),
+            "text": row.pop("reply_text"), "deleted": row.pop("reply_deleted"),
+        }
+        row["reply_to"] = reply if row.pop("reply_to_id") is not None else None
+    return jsonify(rows)
+
+
+@app.route("/tasks/<int:task_id>/chats", methods=["GET"])
+def get_chats(task_id):
+    """I nodi del sottoalbero (compreso quello richiesto) che hanno messaggi, con l'ultimo di
+    ciascuno; dal più recente."""
+    if require_visible_task(task_id) is None:
+        return {"error": "Task non trovato"}, 404
+    return jsonify(query_db(
+        f"""
+        {MESSAGES_SUBTREE_SQL}
+        SELECT l.task_id, t.title, l.author_id, COALESCE(u.username, l.author_name, '?') AS author,
+               substr(l.text, 1, 200) AS text, l.created_at
+        FROM (
+            SELECT m.*, ROW_NUMBER() OVER (PARTITION BY m.task_id ORDER BY m.created_at DESC, m.id DESC) AS n
+            FROM messages m
+            WHERE m.task_id IN (SELECT id FROM subtree) AND m.deleted_at IS NULL
+        ) l
+        JOIN tasks t ON t.id = l.task_id
+        LEFT JOIN users u ON u.id = l.author_id
+        WHERE l.n = 1
+        ORDER BY l.created_at DESC, l.id DESC
+        """,
+        [task_id, current_user_id()],
+    ))
+
+
+@app.route("/tasks/<int:task_id>/messages", methods=["POST"])
+def add_message(task_id):
+    text = message_text_from_request()
+    if not text:
+        return {"error": "Messaggio vuoto"}, 400
+    task = require_visible_task(task_id)
+    if task is None:
+        return {"error": "Task non trovato"}, 404
+    reply_to_id = request.get_json().get("reply_to_id")
+    if reply_to_id is not None:
+        original = get_visible_message(reply_to_id) if isinstance(reply_to_id, int) else None
+        if original is None or original["task_id"] != task_id:
+            return {"error": "Il messaggio a cui rispondi non esiste più"}, 400
+    execute_transaction(new_message_statements(task, text, reply_to_id=reply_to_id))
     return {"status": "ok"}, 201
 
 
-@app.route("/notes/<int:note_id>", methods=["PUT"])
-def update_note(note_id):
-    data = request.get_json() or {}
-    text = data.get("text")
+@app.route("/messages/<int:message_id>", methods=["PUT"])
+def update_message(message_id):
+    text = message_text_from_request()
+    if not text:
+        return {"error": "Messaggio vuoto"}, 400
+    message = get_visible_message(message_id)
+    if message is None:
+        return {"error": "Messaggio non trovato"}, 404
+    if message["author_id"] != current_user_id():
+        return {"error": "Puoi modificare solo i tuoi messaggi"}, 403
+    if text != message["text"]:
+        execute_db(
+            "UPDATE messages SET text = ?, edited_at = datetime('now', 'localtime') WHERE id = ?",
+            (text, message_id),
+        )
+    return {"status": "ok"}
 
-    if text is None or not text.strip():
-        return {"error": "Nota vuota"}, 400
 
-    if get_visible_note(note_id) is None:
-        return {"error": "Nota non trovata"}, 404
-
+@app.route("/messages/<int:message_id>", methods=["DELETE"])
+def delete_message(message_id):
+    """Il testo sparisce davvero, la riga resta: in chat si vede "Messaggio eliminato"."""
+    message = get_visible_message(message_id)
+    if message is None:
+        return {"error": "Messaggio non trovato"}, 404
+    if message["author_id"] != current_user_id():
+        return {"error": "Puoi eliminare solo i tuoi messaggi"}, 403
     execute_db(
-        "UPDATE notes SET text = ?, updated_at = datetime('now', 'localtime') WHERE id = ?",
-        (text, note_id),
+        "UPDATE messages SET text = '', deleted_at = datetime('now', 'localtime') WHERE id = ?", (message_id,)
     )
     return {"status": "ok"}
 
 
-@app.route("/tasks/<int:task_id>/notes-subtree", methods=["GET"])
-def get_notes_subtree(task_id):
-    if require_visible_task(task_id) is None:
+@app.route("/messages/<int:message_id>/forward", methods=["POST"])
+def forward_message(message_id):
+    """Copia il messaggio nella chat di un altro nodo, ricordando l'autore originale."""
+    message = get_visible_message(message_id)
+    if message is None:
+        return {"error": "Messaggio non trovato"}, 404
+    target_id = (request.get_json() or {}).get("task_id")
+    target = require_visible_task(target_id) if isinstance(target_id, int) else None
+    if target is None:
         return {"error": "Task non trovato"}, 404
-    rows = query_db(
-        """
-        WITH RECURSIVE subtree(id, owner_id) AS (
-            SELECT id, owner_id FROM tasks WHERE id = ?
-            UNION ALL
-            SELECT t.id, t.owner_id FROM tasks t
-            JOIN subtree s ON t.parent_id = s.id OR t.executor_parent_id = s.id
-            -- si ferma ai confini di ownership: un nodo delegato può avere discendenti
-            -- di un altro owner (creati dall'esecutore), mai visibili a chi ha chiesto
-            -- il sottoalbero se non è lui stesso quell'owner
-            WHERE s.owner_id = ?
-        )
-        SELECT n.id, n.task_id, n.note_date, n.text, n.updated_at
-        FROM notes n
-        JOIN subtree s ON n.task_id = s.id
-        ORDER BY n.note_date
-        """,
-        [task_id, current_user_id()],
-    )
-    return jsonify(rows)
+    execute_transaction(new_message_statements(
+        target, message["text"], forwarded_from=message["forwarded_from"] or message["author"]
+    ))
+    return {"status": "ok"}, 201
 
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".svg"}

@@ -115,9 +115,9 @@ function appendWithAutoLinks(container, text, needle) {
   }
 }
 
-// riempie `container` col testo della nota: riconosce sia i link espliciti [testo](percorso)
+// riempie `container` col testo di un messaggio: riconosce sia i link espliciti [testo](percorso)
 // sia URL/percorsi incollati come testo semplice, ed evidenzia `highlightTerm` se fornito
-// (ricerca note) — niente innerHTML, quindi zero rischio di escaping/XSS
+// (ricerca nei messaggi) — niente innerHTML, quindi zero rischio di escaping/XSS
 export function renderNoteText(container, text, highlightTerm = "") {
   const needle = highlightTerm.toLowerCase();
   let lastIndex = 0;

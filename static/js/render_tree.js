@@ -16,6 +16,7 @@ import { openCreateModal, openEditModal } from "./modal.js";
 import { showContextMenu } from "./context_menu.js";
 import { showConfirmDialog } from "./confirm_dialog.js";
 import { openGanttView, openGanttViewForAllProjects } from "./render_gantt.js";
+import { selectNode, openChat } from "./navigate.js";
 
 function subtreeMatches(node, searchText) {
   if (matchesSearch(node, searchText)) return true;
@@ -138,7 +139,7 @@ async function confirmDeletion(node) {
 }
 
 // un nodo visibile solo come committente (non owner) di una foglia delegata è di fatto in
-// sola lettura: solo Note (per negoziare) e Configurazione (in sola lettura) restano
+// sola lettura: solo Messaggi (per negoziare) e Configurazione (in sola lettura) restano
 // disponibili — le altre azioni fallirebbero comunque lato server (route owner-only)
 function nodeContextMenuItems(node, hasChildren, isOwner) {
   const items = [];
@@ -166,10 +167,10 @@ function nodeContextMenuItems(node, hasChildren, isOwner) {
   }
 
   items.push({
-    label: "Note",
+    label: "Messaggi",
     onClick: () => {
-      state.selectedNoteNodeId = node.id;
-      state.focusNewNoteInput = true;
+      openChat(node.id, hasChildren ? node.id : null);
+      state.focusMessageInput = true;
       rerender();
     },
   });
@@ -301,11 +302,11 @@ function renderNode(node, searchText, tasksById) {
 
   const title = document.createElement("span");
   title.className = "node-title";
-  title.title = "Clic: leggi le note. Doppio clic: Configurazione. Clic destro: azioni sul nodo.";
-  if (state.selectedNoteNodeId === node.id) title.classList.add("selected-node");
+  title.title = "Clic: leggi i messaggi. Doppio clic: Configurazione. Clic destro: azioni sul nodo.";
+  if (state.selectedNodeId === node.id) title.classList.add("selected-node");
   title.textContent = node.title;
   title.onclick = () => {
-    state.selectedNoteNodeId = node.id;
+    selectNode(node.id);
     rerender();
   };
 
@@ -487,11 +488,11 @@ function renderUserRootRow(tree, childrenUl) {
 }
 
 // doppio clic su una riga (titolo o spazio vuoto, non i bottoni/badge) → Configurazione.
-// Né "dblclick" né e.detail: il primo clic sul titolo seleziona le note e ridisegna l'albero,
+// Né "dblclick" né e.detail: il primo clic sul titolo apre i messaggi e ridisegna l'albero,
 // quindi il secondo cade su un elemento nuovo e il browser non emette dblclick e (in alcuni
 // browser) riparte da detail = 1 — servivano tre clic. Il doppio clic lo riconosciamo noi:
 // due clic sullo stesso nodo entro DOUBLE_CLICK_MS, delegati sul container persistente. Il
-// primo clic resta innocuo (seleziona le note di quello stesso nodo).
+// primo clic resta innocuo (apre i messaggi di quello stesso nodo).
 const DOUBLE_CLICK_MS = 500;
 let lastRowClick = { nodeId: null, at: 0 };
 
