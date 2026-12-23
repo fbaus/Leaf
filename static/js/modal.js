@@ -10,7 +10,7 @@ import {
 import { state, reload } from "./state.js";
 import { renderChecklist } from "./checklist.js";
 import { showConfirmDialog } from "./confirm_dialog.js";
-import { closeNotifications } from "./notifications.js";
+import { closeNotifications, refreshNotifications } from "./notifications.js";
 
 const overlay = document.getElementById("modal-overlay");
 const form = document.getElementById("node-form");
@@ -488,6 +488,7 @@ acceptDelegationBtn.addEventListener("click", async () => {
   if (editingId === null) return;
   try {
     await acceptDelegation(editingId);
+    refreshNotifications(); // la decisione presa rende letto il suo avviso
     closeModal();
     afterSaveCallback();
   } catch (err) {
@@ -505,6 +506,7 @@ acceptAsTicketBtn.addEventListener("click", async () => {
   if (!ok) return;
   try {
     await acceptDelegationAsTicket(editingId);
+    refreshNotifications(); // la decisione presa rende letto il suo avviso
     closeModal();
     afterSaveCallback();
   } catch (err) {
@@ -516,6 +518,7 @@ declineDelegationBtn.addEventListener("click", async () => {
   if (editingId === null) return;
   try {
     await declineDelegation(editingId);
+    refreshNotifications(); // la decisione presa rende letto il suo avviso
     closeModal();
     afterSaveCallback();
   } catch (err) {
@@ -558,6 +561,7 @@ confirmCompletionBtn.addEventListener("click", async () => {
   if (editingId === null) return;
   try {
     await confirmCompletion(editingId);
+    refreshNotifications(); // la decisione presa rende letto il suo avviso
     closeModal();
     afterSaveCallback();
   } catch (err) {
@@ -569,6 +573,7 @@ rejectCompletionBtn.addEventListener("click", async () => {
   if (editingId === null) return;
   try {
     await rejectCompletion(editingId);
+    refreshNotifications(); // la decisione presa rende letto il suo avviso
     closeModal();
     afterSaveCallback();
   } catch (err) {

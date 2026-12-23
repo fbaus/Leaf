@@ -2,6 +2,8 @@
 // una tendina con lo storico delle notifiche, dalla più recente. Cliccando un messaggio lo si
 // segna come letto e si salta al task, con la tendina che resta aperta. Si chiude solo
 // ricliccando il nome, cambiando vista, aprendo la Configurazione o il Gantt.
+// Gli avvisi che aspettano una decisione (decision_pending: delega da accettare, completamento
+// da confermare) restano da leggere finché non viene presa; dopo un giorno diventano rossi.
 import { state, reload } from "./state.js";
 import { fetchNotifications, markNotificationRead, markNotificationsReadUpTo } from "./api.js";
 import { byId, isSolitaryTicketOfMine } from "./utils.js";
@@ -40,6 +42,11 @@ function cell(className, text) {
   return span;
 }
 
+const DECISION_HINTS = {
+  delega_ricevuta: "accetta o rifiuta la delega",
+  attivita_completata: "conferma o rifiuta il completamento",
+};
+
 function renderList() {
   const scrollTop = list.scrollTop;
   list.innerHTML = "";
@@ -50,11 +57,12 @@ function renderList() {
     const row = document.createElement("div");
     row.className = "notification-row";
     row.classList.toggle("unread", !item.is_read);
+    row.classList.toggle("overdue", !!item.decision_overdue);
 
     const dotSlot = cell("notification-dot-slot", "");
     if (!item.is_read) {
       const dot = cell("notification-dot", "");
-      dot.title = "Da leggere";
+      dot.title = item.decision_pending ? "Aspetta una tua decisione" : "Da leggere";
       dotSlot.appendChild(dot);
     }
 
@@ -66,6 +74,9 @@ function renderList() {
     message.title = item.task_available
       ? `«${item.task_title}»: clic per vederlo`
       : `«${item.task_title}»: non è più tra le tue attività`;
+    if (item.decision_pending) {
+      message.title += `. Resta da leggere finché non decidi: ${DECISION_HINTS[item.type]} nella Configurazione`;
+    }
     message.onclick = () => openNotification(item);
 
     const sender = cell("notification-sender", item.sender_username);
@@ -83,7 +94,8 @@ function render() {
   unreadDot.classList.toggle("hidden", data.unread === 0);
   unreadDot.textContent = data.unread > 99 ? "99+" : data.unread;
   button.title = data.unread === 0 ? "Notifiche" : `Notifiche: ${data.unread} da leggere`;
-  readAllBtn.disabled = data.unread === 0;
+  // quelle in attesa di una decisione non si possono segnare come lette
+  readAllBtn.disabled = data.unread <= data.items.filter((item) => item.decision_pending).length;
   if (isOpen()) renderList();
 }
 
@@ -105,7 +117,7 @@ export async function refreshNotifications() {
 async function openNotification(item) {
   jumping = true;
   try {
-    if (!item.is_read) {
+    if (!item.is_read && !item.decision_pending) {
       await markNotificationRead(item.id);
       await refreshNotifications();
     }

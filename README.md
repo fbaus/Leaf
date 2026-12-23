@@ -180,6 +180,8 @@ Se l'esecutore ha scomposto il task in sotto-attività, lo stato è quello che r
 
 Modifiche consecutive: se l'esecutore modifica di nuovo lo stesso parametro (deadline o stato) entro 30 secondi, la nuova notifica sostituisce la precedente. Per la deadline il confronto è con quella di partenza: se ci torna, non resta alcuna notifica.
 
+Decisioni in attesa: "Delega ricevuta" (delega o banana da accettare o rifiutare) e "Attività completata" (completamento da confermare o rifiutare) non si possono segnare come lette, né cliccandole né con "Segna tutte come già lette", finché la decisione non viene presa; a quel punto diventano lette da sole. Se passano 24 ore il messaggio diventa rosso. Se la decisione non serve più (delega ritirata, task riaperto) tornano notifiche normali.
+
 Cliccando sul messaggio la notifica diventa letta e si salta al task nell'Albero (nella vista Banane per una banana senza posto nell'Albero); la tendina resta aperta finché non si riclicca il nome, si cambia vista o si apre la Configurazione o il Gantt. In fondo, "Segna tutte come già lette". Su un database esistente vanno eseguite una tantum `python migrate_notifications.py` e `python migrate_branch_completion.py`.
 
 ### Tema chiaro/scuro

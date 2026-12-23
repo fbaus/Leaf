@@ -70,6 +70,27 @@ NOTIFICATIONS_LIMIT = 500  # quante, dalla più recente, ne mostra la tendina
 NOTIFICATION_OVERWRITE_SECONDS = 30
 DEADLINE_NOTIFICATIONS = ("deadline_posticipata", "deadline_anticipata")
 STATE_NOTIFICATIONS = ("attivita_completata", "attivita_interrotta", "attivita_riaperta")
+# avvisi che chiedono una decisione a chi li riceve (accettare/rifiutare la delega,
+# confermare/rifiutare il completamento): finché non la prende restano da leggere, e dopo
+# questo tempo la tendina li mostra in rosso
+DECISION_OVERDUE_HOURS = 24
+# condizione calcolata, mai salvata: vale sull'avviso `n` solo se la decisione è ancora aperta
+# e solo sul più recente del suo tipo per quel task (una delega ritirata e rifatta ne lascia due)
+PENDING_DECISION_SQL = """
+    EXISTS (
+        SELECT 1 FROM tasks d
+        WHERE d.id = n.task_id AND (
+            (n.type = 'delega_ricevuta' AND d.executor_user_id = n.user_id
+             AND d.delegation_status = 'in_attesa')
+            OR (n.type = 'attivita_completata' AND d.committente_user_id = n.user_id
+                AND d.completion_pending = 1)
+        )
+    ) AND NOT EXISTS (
+        SELECT 1 FROM notifications later
+        WHERE later.user_id = n.user_id AND later.task_id = n.task_id
+          AND later.type = n.type AND later.id > n.id
+    )
+"""
 
 # Vista "Carico di lavoro" (Fase 5): parametro medio unico per tutti gli utenti — non ancora
 # personalizzabile per esecutore, vedi CLAUDE.md/discussione di progetto per i piani futuri.
@@ -1085,6 +1106,15 @@ def notification_statements(task, recipient_id, sender_id, notification_type, ol
         """,
         (recipient_id, sender_id, notification_type, task["id"], task["title"],
          notification_project_title(task, recipient_id), old_value),
+    )]
+
+
+def decision_taken_statements(task_id, notification_type):
+    """Chi prende la decisione chiesta da un avviso (vedi PENDING_DECISION_SQL) non deve anche
+    segnarlo come letto: lo diventa insieme alla decisione, nella stessa transazione."""
+    return [(
+        "UPDATE notifications SET is_read = 1 WHERE user_id = ? AND task_id = ? AND type = ?",
+        (current_user_id(), task_id, notification_type),
     )]
 
 
@@ -2204,6 +2234,7 @@ def accept_delegation(task_id):
     execute_transaction([
         ("UPDATE tasks SET delegation_status = ? WHERE id = ?", (DELEGATION_ACCETTATA, task_id)),
         *notification_statements(task, task["committente_user_id"], current_user_id(), "delega_accettata"),
+        *decision_taken_statements(task_id, "delega_ricevuta"),
     ])
     return {"status": "ok"}
 
@@ -2228,6 +2259,7 @@ def accept_delegation_as_ticket(task_id):
             (task["committente_user_id"], DELEGATION_ACCETTATA, task_id),
         ),
         *notification_statements(task, task["committente_user_id"], current_user_id(), "delega_accettata"),
+        *decision_taken_statements(task_id, "delega_ricevuta"),
     ])
     return {"status": "ok"}
 
@@ -2263,6 +2295,7 @@ def decline_delegation(task_id):
             (task["committente_user_id"], task_id),
         ),
         *notification_statements(task, task["committente_user_id"], current_user_id(), notification_type),
+        *decision_taken_statements(task_id, "delega_ricevuta"),
     ])
     # una banana agganciata che l'esecutore aveva sistemato nel proprio albero ne esce
     after_child_removed(task["executor_parent_id"])
@@ -2403,6 +2436,7 @@ def confirm_completion(task_id):
             ("confermato" if task["children_count"] > 0 else None, task_id),
         ),
         *notification_statements(task, task["executor_user_id"], current_user_id(), "completamento_accettato"),
+        *decision_taken_statements(task_id, "attivita_completata"),
     ])
     return {"status": "ok"}
 
@@ -2424,6 +2458,7 @@ def reject_completion(task_id):
         if task["children_count"] > 0 else
         ("UPDATE tasks SET label = 'APERTO', status = NULL, completion_pending = 0 WHERE id = ?", (task_id,)),
         *notification_statements(task, task["executor_user_id"], current_user_id(), "completamento_rifiutato"),
+        *decision_taken_statements(task_id, "attivita_completata"),
     ])
     return {"status": "ok"}
 
@@ -2431,15 +2466,19 @@ def reject_completion(task_id):
 # ---------------------------------------------------------------------------
 # Centro notifiche (tendina sotto il nome utente, vedi static/js/notifications.js). Le
 # notifiche nascono dentro le route delle azioni, con notification_statements(); qui si
-# leggono e si segnano come lette. Ognuno vede solo le proprie.
+# leggono e si segnano come lette. Ognuno vede solo le proprie. Quelle che aspettano una
+# decisione (PENDING_DECISION_SQL) risultano da leggere qualunque sia is_read, e le due route
+# di lettura le saltano senza errore.
 # ---------------------------------------------------------------------------
 
 @app.route("/notifications", methods=["GET"])
 def get_notifications():
     user_id = current_user_id()
     items = query_db(
-        """
+        f"""
         SELECT n.id, n.type, n.task_id, n.task_title, n.project_title, n.is_read, n.created_at,
+               ({PENDING_DECISION_SQL}) AS decision_pending,
+               n.created_at <= datetime('now', 'localtime', ?) AS older_than_limit,
                u.username AS sender_username,
                -- il task può non esistere più, o non essere più visibile (es. delega ritirata)
                t.id IS NOT NULL AS task_available
@@ -2450,12 +2489,20 @@ def get_notifications():
         ORDER BY n.id DESC
         LIMIT ?
         """,
-        [user_id, NOTIFICATIONS_LIMIT],
+        [f"-{DECISION_OVERDUE_HOURS} hours", user_id, NOTIFICATIONS_LIMIT],
     )
     for item in items:
+        older_than_limit = item.pop("older_than_limit")
+        item["decision_overdue"] = int(item["decision_pending"] and older_than_limit)
+        if item["decision_pending"]:
+            item["is_read"] = 0
         item["message"] = NOTIFICATION_MESSAGES.get(item["type"], item["type"])
     unread = query_one(
-        "SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND is_read = 0", [user_id]
+        f"""
+        SELECT COUNT(*) AS n FROM notifications n
+        WHERE n.user_id = ? AND (n.is_read = 0 OR ({PENDING_DECISION_SQL}))
+        """,
+        [user_id],
     )["n"]
     return jsonify({"unread": unread, "items": items})
 
@@ -2463,7 +2510,7 @@ def get_notifications():
 @app.route("/notifications/<int:notification_id>/read", methods=["POST"])
 def read_notification(notification_id):
     execute_db(
-        "UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?",
+        f"UPDATE notifications AS n SET is_read = 1 WHERE n.id = ? AND n.user_id = ? AND NOT ({PENDING_DECISION_SQL})",
         (notification_id, current_user_id()),
     )
     return {"status": "ok"}
@@ -2477,7 +2524,8 @@ def read_all_notifications():
     if not isinstance(up_to_id, int):
         return {"error": "up_to_id mancante"}, 400
     execute_db(
-        "UPDATE notifications SET is_read = 1 WHERE user_id = ? AND id <= ?", (current_user_id(), up_to_id)
+        f"UPDATE notifications AS n SET is_read = 1 WHERE n.user_id = ? AND n.id <= ? AND NOT ({PENDING_DECISION_SQL})",
+        (current_user_id(), up_to_id),
     )
     return {"status": "ok"}
 

@@ -1815,6 +1815,11 @@ td.leaf-title-cell:hover {
   text-decoration: underline;
 }
 
+/* decisione attesa da più di un giorno: rosso fisso in entrambi i temi */
+.notification-row.overdue .notification-message {
+  color: #e53935;
+}
+
 .notification-message.unavailable {
   color: var(--color-text-faint);
 }
