@@ -73,6 +73,10 @@ CREATE TABLE tasks (
   -- marcare l'attesa, non un nuovo valore del suo enum (vedi CHECK sotto e gotcha CHECK
   -- incrociati in CLAUDE.md)
   completion_pending INTEGER NOT NULL DEFAULT 0 CHECK (completion_pending IN (0,1)),
+  -- ultima decisione del committente su un task delegato che l'esecutore ha scomposto in
+  -- figli (sempre NULL su una foglia, che si riapre davvero): decade appena il ramo non
+  -- risulta più completato, vedi branch_completion_statements in app.py
+  completion_decision TEXT CHECK (completion_decision IS NULL OR completion_decision IN ('confermato','rifiutato')),
   -- un ramo può essere marcato "chiuso" senza chiudere i figli (restano APERTO, invariati):
   -- serve solo a nascondere il sottoalbero dalla vista Foglie finché non si riapre il ramo
   -- (reversibile). Colonna indipendente da `status`/`label` (che restano sempre NULL su un

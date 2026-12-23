@@ -948,12 +948,13 @@ def get_subtree_rows(task_id):
     )
 
 
-def is_open_delegation(task):
+def is_open_delegation(task, outcomes):
     """Una delega interna ancora "viva": c'è un esecutore e non è chiusa-e-confermata (un
-    completamento in attesa di conferma è ancora una decisione aperta)."""
+    completamento in attesa di conferma è ancora una decisione aperta). `outcomes`:
+    get_delegation_outcomes(), che copre anche un task scomposto in figli dall'esecutore."""
     if task["executor_user_id"] is None:
         return False
-    return not (task["label"] == "CHIUSO" and not task["completion_pending"])
+    return outcomes[task["id"]][1] is None or bool(task["completion_pending"])
 
 
 def cleanup_resolved_dependencies(task_id):
@@ -1134,11 +1135,14 @@ def get_delegation_outcomes():
     ancora aperto. Una foglia ha il proprio; un ramo (l'esecutore l'ha scomposta) quello dei
     figli, con la regola di resolve_dependency_status: tutti chiusi, COMPLETATO se almeno uno
     lo è. In più, un ramo chiuso a mano vale il suo branch_closed_status e una quarantena
-    fra i figli resta distinta da "aperto", perché non deve generare notifiche."""
+    fra i figli resta distinta da "aperto", perché non deve generare notifiche.
+    Un ramo il cui completamento è stato rifiutato torna aperto (None) anche se i figli sono
+    ancora tutti chiusi: quello calcolato dai soli figli resta in task["children_outcome"]
+    (solo sui rami)."""
     tasks = query_db(
         """
         SELECT id, title, parent_id, executor_parent_id, label, status, branch_closed_status,
-               committente_user_id, executor_user_id
+               committente_user_id, executor_user_id, completion_pending, completion_decision
         FROM tasks
         """
     )
@@ -1151,27 +1155,50 @@ def get_delegation_outcomes():
         children = children_by_parent.get(task["id"])
         if not children:
             return task["status"] if task["label"] == "CHIUSO" else None
-        if task["branch_closed_status"] is not None:
-            return task["branch_closed_status"]
-        outcomes = {outcome(c) for c in children}
-        for result in (None, STATUS_QUARANTENA, STATUS_COMPLETATO):
-            if result in outcomes:
-                return result
-        return STATUS_INTERROTTO
+        result = task["branch_closed_status"]
+        if result is None:
+            outcomes = {outcome(c) for c in children}
+            result = next(
+                (r for r in (None, STATUS_QUARANTENA, STATUS_COMPLETATO) if r in outcomes), STATUS_INTERROTTO
+            )
+        task["children_outcome"] = result
+        if result == STATUS_COMPLETATO and task["completion_decision"] == "rifiutato":
+            return None
+        return result
 
     return {t["id"]: (t, outcome(t)) for t in tasks if t["executor_user_id"] is not None}
+
+
+def branch_completion_statements(outcomes):
+    """Tiene allineata la conferma del completamento sui task delegati scomposti in figli,
+    che non vengono mai chiusi a mano: appena i figli li completano aspettano la decisione
+    del committente (completion_pending, come una foglia chiusa COMPLETATO); se non sono più
+    completi l'attesa e la decisione precedente decadono, così il prossimo completamento
+    andrà confermato di nuovo."""
+    statements = []
+    for task_id, (task, outcome) in outcomes.items():
+        if task.get("children_outcome", outcome) != STATUS_COMPLETATO:
+            if task["completion_pending"] or task["completion_decision"]:
+                statements.append((
+                    "UPDATE tasks SET completion_pending = 0, completion_decision = NULL WHERE id = ?", (task_id,)
+                ))
+        elif "children_outcome" in task and not task["completion_pending"] and not task["completion_decision"]:
+            statements.append(("UPDATE tasks SET completion_pending = 1 WHERE id = ?", (task_id,)))
+    return statements
 
 
 def notifies_outcome_changes(view):
     """Decoratore per le route che possono cambiare l'esito di un task delegato, direttamente
     o attraverso i suoi discendenti (chiudere l'ultimo figlio aperto completa il ramo,
-    aggiungerne uno lo riapre): confronta gli esiti prima e dopo e avvisa i committenti."""
+    aggiungerne uno lo riapre): confronta gli esiti prima e dopo, avvisa i committenti e
+    aggiorna l'attesa di conferma dei rami."""
     @wraps(view)
     def wrapper(*args, **kwargs):
         before = get_delegation_outcomes()
         response = view(*args, **kwargs)
-        statements = []
-        for task_id, (task, new) in get_delegation_outcomes().items():
+        after = get_delegation_outcomes()
+        statements = branch_completion_statements(after)
+        for task_id, (task, new) in after.items():
             old_task, old = before.get(task_id, (None, None))
             if old_task is None or old == new or task["executor_user_id"] != old_task["executor_user_id"]:
                 continue
@@ -1447,7 +1474,13 @@ def get_tasks():
         for pid in (rollup_parents(t) if see_all else [t["parent_id"]]):
             if pid is not None:
                 children_by_parent.setdefault(pid, []).append(t)
-    resolution_cache = {}
+    # un task delegato e poi scomposto dall'esecutore: il committente non ne vede i figli,
+    # quindi l'esito (completato, interrotto...) va calcolato sul database intero
+    delegated_branches = [
+        t["id"] for t in tasks if t["committente_user_id"] == current_user_id() and t["children_count"] > 0
+    ]
+    delegation_outcomes = get_delegation_outcomes() if delegated_branches else {}
+    resolution_cache = {tid: delegation_outcomes[tid][1] for tid in delegated_branches}
     today = date.today().isoformat()
 
     # un ramo "chiuso" (branch_closed_status) nasconde tutto il suo sottoalbero dalla vista
@@ -1513,7 +1546,10 @@ def get_tasks():
     # la deadline resta valido anche qui
     for t in tasks:
         if t["committente_user_id"] == current_user_id() and t["executor_user_id"] is not None and t["children_count"] > 0:
-            t["status"] = STATUS_IN_RITARDO if (t["deadline"] and today >= t["deadline"]) else STATUS_DELEGATO
+            t["status"] = (
+                delegation_outcomes[t["id"]][1]
+                or (STATUS_IN_RITARDO if (t["deadline"] and today >= t["deadline"]) else STATUS_DELEGATO)
+            )
 
     # tempo stimato di un ramo: mai memorizzato (la colonna resta NULL, azzerata nello
     # stesso istante in cui una foglia guadagna il primo figlio), sempre ricalcolato qui
@@ -1655,6 +1691,16 @@ def create_task():
         if existing_owner is not None:
             return {"error": f"Codice progetto già utilizzato da {existing_owner}."}, 409
 
+    # primo figlio di una foglia senza date proprie: eredita quelle del padre, che altrimenti
+    # le perderebbe col rollup. Un null esplicito (campi svuotati nel form) vale come scelta,
+    # tranne sotto un task delegato, che non può restare senza date
+    if (
+        parent is not None and parent["children_count"] == 0
+        and execution_date is None and deadline is None
+        and (parent["executor_user_id"] is not None or not {"execution_date", "deadline"} & data.keys())
+    ):
+        execution_date, deadline = parent["execution_date"], parent["deadline"]
+
     # canale "ticket" (vedi ticket_owner_id in init_db.py), da delegare subito a un collega:
     # senza parent_id è una banana "solitaria" (nessuna casa nell'albero del creatore), con
     # parent_id è una banana "agganciata" a un nodo del creatore (oggi dall'interfaccia si
@@ -1744,14 +1790,16 @@ def update_task(task_id):
     # modificabile nemmeno dall'esecutore: resta libero solo lo stato aperto/chiuso, per
     # poterlo comunque riaprire se davvero necessario. I campi possono essere reinviati
     # invariati (il modale rimanda sempre l'intero form): si blocca solo un cambio vero
-    locked_complete = (
+    locked_complete = task["completion_decision"] == "confermato" or (
         task["executor_user_id"] is not None
         and task["label"] == "CHIUSO"
         and task["status"] == STATUS_COMPLETATO
         and not task["completion_pending"]
     )
     if locked_complete:
-        changed_other_fields = any(key not in ("label", "status") and fields[key] != task[key] for key in fields)
+        changed_other_fields = any(
+            key not in ("label", "status", "branch_closed_status") and fields[key] != task[key] for key in fields
+        )
         changed_dependencies = dependency_ids is not None and set(dependency_ids) != set(get_dependency_ids(task_id))
         if changed_other_fields or changed_dependencies:
             return {
@@ -1944,6 +1992,12 @@ def move_task(task_id):
             "DELETE FROM task_dependencies WHERE task_id = ? OR depends_on_id = ?",
             (new_parent_id, new_parent_id),
         ))
+        # come in create_task: il primo figlio, se è una foglia senza date, eredita quelle del padre
+        if task["children_count"] == 0 and task["execution_date"] is None and task["deadline"] is None:
+            statements.append((
+                "UPDATE tasks SET execution_date = ?, deadline = ? WHERE id = ?",
+                (new_parent["execution_date"], new_parent["deadline"], task_id),
+            ))
 
     execute_transaction(statements)
 
@@ -1997,9 +2051,10 @@ def delete_task(task_id):
         # committente, mentre da un ramo dell'esecutore tornano radice per lui (ON DELETE
         # SET NULL su executor_parent_id)
         if not is_superuser:
+            outcomes = get_delegation_outcomes()
             blocking = [
                 d for d in get_subtree_rows(task_id)
-                if d["id"] != task_id and is_open_delegation(d) and not is_own_pending_delegation(d)
+                if d["id"] != task_id and is_open_delegation(d, outcomes) and not is_own_pending_delegation(d)
             ]
             if blocking:
                 titles = ", ".join(f"«{d['title']}»" for d in blocking[:5])
@@ -2192,6 +2247,8 @@ def decline_delegation(task_id):
         return {
             "error": "Non è possibile restituire un task delegato che ha già una propria discendenza"
         }, 409
+    if task["completion_pending"]:
+        return {"error": "Il completamento aspetta la conferma del committente: riapri prima il task"}, 409
     notification_type = (
         "delega_rifiutata" if task["delegation_status"] == DELEGATION_IN_ATTESA else "delega_interrotta"
     )
@@ -2297,7 +2354,7 @@ def cancel_delegation(task_id):
         return {"error": "La delega non è ancora stata accettata: usa Ritira delega"}, 409
     if task["completion_pending"]:
         return {"error": "Il completamento aspetta la tua conferma: confermalo o rifiutalo"}, 409
-    if task["label"] == "CHIUSO":
+    if not is_open_delegation(task, get_delegation_outcomes()):
         return {"error": "La delega è già chiusa"}, 409
 
     anchored = is_anchored_delegation(task)
@@ -2309,7 +2366,7 @@ def cancel_delegation(task_id):
                 parent_id = ?, executor_parent_id = NULL,
                 committente_user_id = NULL, executor_user_id = NULL,
                 delegation_status = NULL, delegation_notice = NULL, completion_pending = 0,
-                ticket_owner_id = NULL, cancel_notice_from = ?
+                completion_decision = NULL, ticket_owner_id = NULL, cancel_notice_from = ?
             WHERE id = ?
             """,
             (new_parent_id, current_user_id(), task_id),
@@ -2334,12 +2391,17 @@ def ack_cancel_notice(task_id):
 @app.route("/tasks/<int:task_id>/confirm-completion", methods=["POST"])
 def confirm_completion(task_id):
     """Il committente conferma che il completamento segnato dall'esecutore è conforme:
-    il task resta chiuso/COMPLETATO com'era, si spegne solo l'attesa di conferma."""
+    il task resta chiuso/COMPLETATO com'era, si spegne solo l'attesa di conferma. Su un ramo
+    (task scomposto dall'esecutore) la decisione va ricordata a parte, vedi
+    branch_completion_statements."""
     task = get_task(task_id)
     if task is None or task["committente_user_id"] != current_user_id() or not task["completion_pending"]:
         return {"error": "Task non trovato"}, 404
     execute_transaction([
-        ("UPDATE tasks SET completion_pending = 0 WHERE id = ?", (task_id,)),
+        (
+            "UPDATE tasks SET completion_pending = 0, completion_decision = ? WHERE id = ?",
+            ("confermato" if task["children_count"] > 0 else None, task_id),
+        ),
         *notification_statements(task, task["executor_user_id"], current_user_id(), "completamento_accettato"),
     ])
     return {"status": "ok"}
@@ -2351,11 +2413,15 @@ def reject_completion(task_id):
     """Il committente rifiuta il completamento segnato dall'esecutore: il task torna
     APERTO (stesso percorso generico di qualunque riapertura), di nuovo attivo per
     l'esecutore — nessuna dipendenza pregressa viene ripristinata, stesso limite accettato
-    di ogni riapertura di un task chiuso."""
+    di ogni riapertura di un task chiuso. Se l'esecutore l'aveva scomposto i figli non si
+    toccano (sta a lui riaprirne uno o aggiungerne): il rifiuto resta segnato sul ramo, che
+    torna aperto per il committente finché non viene completato di nuovo."""
     task = get_task(task_id)
     if task is None or task["committente_user_id"] != current_user_id() or not task["completion_pending"]:
         return {"error": "Task non trovato"}, 404
     execute_transaction([
+        ("UPDATE tasks SET completion_pending = 0, completion_decision = 'rifiutato' WHERE id = ?", (task_id,))
+        if task["children_count"] > 0 else
         ("UPDATE tasks SET label = 'APERTO', status = NULL, completion_pending = 0 WHERE id = ?", (task_id,)),
         *notification_statements(task, task["executor_user_id"], current_user_id(), "completamento_rifiutato"),
     ])
@@ -2820,6 +2886,9 @@ def convert_all_checklist_items(task_id):
     items = query_db("SELECT * FROM checklist_items WHERE task_id = ?", [task_id])
     if not items:
         return {"error": "Nessun elemento da trasformare"}, 400
+    # come in create_task: se nessuna voce ha una data, la prima eredita quelle della foglia
+    if parent["children_count"] == 0 and not any(i["execution_date"] or i["deadline"] for i in items):
+        items[0].update(execution_date=parent["execution_date"], deadline=parent["deadline"])
 
     statements = []
     try:

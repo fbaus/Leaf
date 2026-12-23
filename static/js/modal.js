@@ -370,11 +370,14 @@ function applyAssegnazioneSection(node, isOwner) {
   // per il committente il nodo resta "quella foglia delegata" anche se l'esecutore l'ha
   // trasformato in un ramo (i figli reali, di un altro owner, non gli sono comunque mai
   // visibili — vedi isLeafForViewer): solo per lui la sezione resta valida anche su un ramo
-  if (!isLeaf(node) && !(!isOwner && delegatedInternally)) return; // ramo vero, mai delegato
+  // (all'esecutore, sul ramo, serve per sapere se il completamento è in attesa o rifiutato)
+  if (!isLeaf(node) && !delegatedInternally) return; // ramo vero, mai delegato
   const stato = node.delegation_status === "accettata" ? "accettata" : "in attesa";
   // il completamento in attesa non è un nuovo valore di delegation_status (resta 'accettata'
   // per tutta questa fase, vedi completion_pending in app.py): il suffisso è solo testuale
-  const completamentoSuffix = node.completion_pending ? " — in attesa di conferma del completamento" : "";
+  const completamentoSuffix = node.completion_pending ? " — in attesa di conferma del completamento"
+    : node.completion_decision === "confermato" ? " — completamento confermato"
+    : node.completion_decision === "rifiutato" ? " — completamento rifiutato" : "";
 
   if (!isOwner) {
     fieldAssegnazioneCommittenteWrapper.classList.remove("hidden");
@@ -396,7 +399,7 @@ function applyAssegnazioneSection(node, isOwner) {
       cancelDelegationBtn.textContent = banana ? "Ritira banana" : "Ritira delega";
       annullaDelegaHint.textContent = "Delegato per sbaglio? Finché non è accettata puoi ritirarla: "
         + "il task torna una tua attività normale, senza avvisi.";
-    } else if (isCommittente && !node.completion_pending && node.label !== "CHIUSO") {
+    } else if (isCommittente && !node.completion_pending && !CLOSED_STATUSES.has(node.status)) {
       cancelDelegationMode = "cancel";
       cancelDelegationBtn.textContent = banana ? "Annulla banana" : "Annulla delega";
       annullaDelegaHint.textContent = "Il lavoro non serve più? Annullando, l'esecutore viene "
@@ -408,11 +411,14 @@ function applyAssegnazioneSection(node, isOwner) {
 
   if (delegatedInternally) {
     fieldAssegnazioneExecutorWrapper.classList.remove("hidden");
-    fieldAssegnazioneExecutorInfo.textContent = `Delegato da: ${node.committente_username} (${stato})${completamentoSuffix}`;
+    fieldAssegnazioneExecutorInfo.textContent = `Delegato da: ${node.committente_username} (${stato})${completamentoSuffix}`
+      + (node.completion_decision === "rifiutato" ? ": riapri o aggiungi una sotto-attività, poi completala di nuovo" : "");
     // in attesa: Accetta + Rifiuta. Già accettata: solo un bottone per restituire il task,
     // rietichettato — stessa azione di backend (decline-delegation), significato diverso
     const pending = node.delegation_status !== "accettata";
-    fieldAssegnazioneExecutorActions.classList.remove("hidden");
+    // un ramo non si può restituire (vedi decline_delegation), solo accettare
+    fieldAssegnazioneExecutorActions.classList.toggle("hidden", !isLeaf(node) && !pending);
+    declineDelegationBtn.classList.toggle("hidden", !isLeaf(node));
     acceptDelegationBtn.classList.toggle("hidden", !pending);
     // ha senso solo su una delega pendente "normale" (una banana lo è già)
     acceptAsTicketBtn.classList.toggle("hidden", !pending || node.ticket_owner_id != null);
@@ -794,6 +800,13 @@ export function openCreateModal(parentId) {
 
   titleEl.textContent = parentId === null ? "Nuovo progetto" : "Nuova sotto-attività";
   form.reset();
+  // il primo figlio di una foglia eredita le date del padre (che da qui in poi sono il
+  // rollup dei figli): già scritte nel form, così si vedono e si possono cambiare
+  const parent = state.tasks.find((t) => t.id === parentId);
+  if (parent && isLeaf(parent)) {
+    fieldExecutionDate.value = parent.execution_date || "";
+    fieldDeadline.value = parent.deadline || "";
+  }
   nodeFieldset.disabled = false;
   modalSubmit.classList.remove("hidden");
   applyAssegnazioneCreateMode();
@@ -963,7 +976,7 @@ function applyNodeTypeFields(node) {
 // non è selettivamente riabilitabile su un suo discendente
 function applyCompletionLock(locked) {
   nodeFieldset.querySelectorAll("input, textarea, select, button").forEach((el) => {
-    if (el.id === "field-label" || el.id === "field-status") return;
+    if (["field-label", "field-status", "field-branch-label", "field-branch-status"].includes(el.id)) return;
     el.disabled = locked;
   });
   if (!locked) applyAssegnazioneRules();
@@ -1051,9 +1064,8 @@ export async function openEditModal(node) {
 
   const isCompletionLocked = isOwner
     && fresh.executor_user_id != null
-    && fresh.label === "CHIUSO"
-    && fresh.status === STATUS_COMPLETATO
-    && !fresh.completion_pending;
+    && (fresh.completion_decision === "confermato"
+      || (fresh.label === "CHIUSO" && fresh.status === STATUS_COMPLETATO && !fresh.completion_pending));
   applyCompletionLock(isCompletionLocked);
   updateChecklistVisibility(fresh, isOwner && !isCompletionLocked);
 

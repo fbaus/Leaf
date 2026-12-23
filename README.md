@@ -148,7 +148,7 @@ Una foglia Aperta con deadline già impostata si può delegare (bottone "Delega"
 
 1. **Assegnazione** — l'esecutore ne diventa subito proprietario (può costruirci sotto un proprio sottoalbero privato); il committente continua a vederla, in sola lettura, e può negoziare via Note.
 2. **Accettazione** — l'esecutore accetta o rifiuta la delega. Finché è in attesa, compare il simbolo 🤝 sia per l'esecutore che per il committente (anche risalendo, come indicatore, fino ai nodi antenati se l'albero è collassato).
-3. **Completamento e conferma** — quando l'esecutore chiude la foglia come Completato, non si chiude subito in via definitiva: il committente deve **confermarla** (chiusura definitiva) o **rifiutarla** (il task riapre, di nuovo attivo per l'esecutore). Anche questa attesa mostra 🤝, con la stessa propagazione verso la radice. Una volta confermato, il task non è più modificabile da nessuno (nemmeno dall'esecutore) tranne che nel suo stato aperto/chiuso.
+3. **Completamento e conferma** — quando l'esecutore chiude la foglia come Completato, non si chiude subito in via definitiva: il committente deve **confermarla** (chiusura definitiva) o **rifiutarla** (il task riapre, di nuovo attivo per l'esecutore). Anche questa attesa mostra 🤝, con la stessa propagazione verso la radice. Una volta confermato, il task non è più modificabile da nessuno (nemmeno dall'esecutore) tranne che nel suo stato aperto/chiuso. Se l'esecutore ha scomposto il task in sotto-attività, la conferma parte quando risultano tutte chiuse con almeno una Completata; dopo un rifiuto le sotto-attività restano com'erano, e l'esecutore ne riapre o ne aggiunge una per poi completarla di nuovo.
 
 Un task delegato non è mai eliminabile dal suo esecutore: solo un utente superuser può farlo.
 
@@ -180,7 +180,7 @@ Se l'esecutore ha scomposto il task in sotto-attività, lo stato è quello che r
 
 Modifiche consecutive: se l'esecutore modifica di nuovo lo stesso parametro (deadline o stato) entro 30 secondi, la nuova notifica sostituisce la precedente. Per la deadline il confronto è con quella di partenza: se ci torna, non resta alcuna notifica.
 
-Cliccando sul messaggio la notifica diventa letta e si salta al task nell'Albero (nella vista Banane per una banana senza posto nell'Albero); la tendina resta aperta finché non si riclicca il nome, si cambia vista o si apre la Configurazione o il Gantt. In fondo, "Segna tutte come già lette". Su un database esistente va eseguita una tantum `python migrate_notifications.py`.
+Cliccando sul messaggio la notifica diventa letta e si salta al task nell'Albero (nella vista Banane per una banana senza posto nell'Albero); la tendina resta aperta finché non si riclicca il nome, si cambia vista o si apre la Configurazione o il Gantt. In fondo, "Segna tutte come già lette". Su un database esistente vanno eseguite una tantum `python migrate_notifications.py` e `python migrate_branch_completion.py`.
 
 ### Tema chiaro/scuro
 

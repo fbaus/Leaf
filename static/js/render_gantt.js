@@ -268,7 +268,8 @@ function isBranchClosed(nodeId) {
   const node = state.tasks.find((t) => t.id === nodeId);
   if (node && node.branch_closed_status != null) return true;
   const children = state.tasks.filter((t) => t.parent_id === nodeId);
-  if (children.length === 0) return false;
+  // task delegato e scomposto dall'esecutore: il committente non vede i figli, solo l'esito
+  if (children.length === 0) return CLOSED_STATUSES.has(node?.status);
   return children.every((child) =>
     child.children_count > 0 ? isBranchClosed(child.id) : CLOSED_STATUSES.has(child.status)
   );
