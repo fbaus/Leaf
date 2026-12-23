@@ -158,7 +158,7 @@ Finché la delega è attiva e aperta, il committente non vede la progressione in
 
 Il badge ⏰ (deadline superata) e, solo in Vista Foglie, ⚠️ (deadline entro 7 giorni) sono indicatori "live": riflettono semplicemente la data odierna, senza bisogno di essere confermati — spariscono da soli spostando la deadline o chiudendo il task. Il 🤝 segnala una delega o un completamento in attesa e resta finché non arriva una vera decisione (accetta/rifiuta, conferma/rifiuta completamento).
 
-**Centro notifiche**: il proprio nome, in alto a destra, è un bottone con un pallino rosso quando ci sono notifiche da leggere. Cliccandolo si apre lo storico (data, mittente, messaggio, progetto radice), dalla più recente:
+**Centro notifiche**: il proprio nome, in alto a destra, è un bottone con un pallino rosso che riporta il numero di notifiche da leggere. Cliccandolo si apre lo storico (data, mittente, messaggio, progetto radice), dalla più recente:
 
 | Chi la riceve | Evento | Messaggio |
 |---|---|---|

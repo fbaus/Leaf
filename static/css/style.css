@@ -1717,11 +1717,31 @@ td.leaf-title-cell:hover {
 #user-unread-dot,
 .notification-dot {
   display: inline-block;
+  background: #d32f2f;
+  flex-shrink: 0;
+}
+
+.notification-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #d32f2f;
-  flex-shrink: 0;
+}
+
+/* tondo con una cifra, si allarga a pillola con più cifre; rialzato rispetto al nome, senza
+   far cambiare altezza al bottone (margini negativi) */
+#user-unread-dot {
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  margin: -4px -4px -4px 0;
+  padding: 0 4px;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  transform: translateY(-5px);
 }
 
 #user-unread-dot.hidden {

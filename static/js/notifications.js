@@ -1,4 +1,4 @@
-// Centro notifiche: il bottone col nome utente (pallino rosso se c'è qualcosa da leggere) apre
+// Centro notifiche: il bottone col nome utente (pallino rosso col numero di quelle da leggere) apre
 // una tendina con lo storico delle notifiche, dalla più recente. Cliccando un messaggio lo si
 // segna come letto e si salta al task, con la tendina che resta aperta. Si chiude solo
 // ricliccando il nome, cambiando vista, aprendo la Configurazione o il Gantt.
@@ -81,6 +81,7 @@ function renderList() {
 
 function render() {
   unreadDot.classList.toggle("hidden", data.unread === 0);
+  unreadDot.textContent = data.unread > 99 ? "99+" : data.unread;
   button.title = data.unread === 0 ? "Notifiche" : `Notifiche: ${data.unread} da leggere`;
   readAllBtn.disabled = data.unread === 0;
   if (isOpen()) renderList();
