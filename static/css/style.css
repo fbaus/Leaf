@@ -9,6 +9,10 @@
    già scelti per essere leggibili sia su sfondo chiaro che scuro, e tenerli invariati evita
    che un utente impari un colore per uno stato e se lo veda cambiare passando tema */
 :root {
+  /* zoom dell'interfaccia (vedi zoom.js), valore scritto su <html>: vh/vw non ne tengono
+     conto, quindi ogni misura in vh/vw va divisa per --zoom */
+  --zoom: 1;
+  zoom: var(--zoom);
   --color-bg: #ffffff;
   --color-bg-panel: #ffffff;
   --color-bg-alt: #f5f5f5;
@@ -183,6 +187,10 @@ body:not([data-view="ticket"]) .ticket-only {
   display: none;
 }
 
+body:not([data-view="albero"]):not([data-view="ticket"]) #panel-resize-handle {
+  display: none;
+}
+
 /* stesso motivo di .view-btn.active più sopra: blu fisso, non a variabile */
 #view-all-toggle.active {
   background: #1565c0;
@@ -221,10 +229,14 @@ body:not([data-view="ticket"]) .ticket-only {
 
 /* nella vista ALBERO il pannello Messaggi (a destra) occupa fino a metà schermo, salvo
    ridimensionamento manuale via #panel-resize-handle (applicato inline da main.js) */
-body[data-view="albero"] #side-panel,
-body[data-view="ticket"] #side-panel {
+body[data-view="albero"] #side-panel {
   width: 50%;
-  max-width: 50vw;
+  max-width: calc(50vw / var(--zoom));
+}
+
+/* nella vista BANANE la tabella ha molte colonne: ai messaggi resta un quarto */
+body[data-view="ticket"] #side-panel {
+  width: 25%;
 }
 
 #panel-resize-handle {
@@ -345,6 +357,7 @@ li {
 
 .node-title {
   cursor: default;
+  white-space: nowrap;
 }
 
 .node-title.selected-node {
@@ -503,6 +516,11 @@ td.leaf-title-cell:hover {
    21-22px: il contenitore resta a 20px (centrati, sbordano di un pixel nel padding) */
 .leaves-table-fit .leaf-title-row {
   height: 20px;
+}
+
+/* BANANE: la riga di cui il pannello a destra mostra i messaggi */
+.leaves-table tr.selected-row td {
+  background: var(--color-bg-hover);
 }
 
 .leaves-table tr.row-dep-highlight td {
@@ -673,7 +691,7 @@ td.leaf-title-cell:hover {
    contenuta (non deve dominare la vista), asse dei valori a sinistra fisso mentre l'area
    del grafico scorre in orizzontale al variare della granularità */
 .workload-chart-wrapper {
-  height: 25vh;
+  height: calc(25vh / var(--zoom));
   margin: 4px 0 14px 26px;
   width: calc(100% - 26px);
   border: 1px solid var(--color-border-lighter);
@@ -1504,7 +1522,7 @@ td.leaf-title-cell:hover {
 
 .forward-list {
   height: 320px;
-  max-height: 50vh;
+  max-height: calc(50vh / var(--zoom));
   overflow-y: auto;
 }
 
@@ -1549,12 +1567,12 @@ td.leaf-title-cell:hover {
 
 .confirm-box.image-preview-box {
   width: auto;
-  max-width: 90vw;
+  max-width: calc(90vw / var(--zoom));
 }
 
 .image-preview-box img {
   max-width: 100%;
-  max-height: 70vh;
+  max-height: calc(70vh / var(--zoom));
   display: block;
 }
 
@@ -1674,8 +1692,8 @@ td.leaf-title-cell:hover {
   border-radius: 8px;
   padding: 20px;
   width: 700px;
-  max-width: 90vw;
-  max-height: 80vh;
+  max-width: calc(90vw / var(--zoom));
+  max-height: calc(80vh / var(--zoom));
   display: flex;
   flex-direction: column;
 }
@@ -1765,7 +1783,7 @@ td.leaf-title-cell:hover {
   border-radius: 8px;
   padding: 20px;
   width: 340px;
-  max-width: 90vw;
+  max-width: calc(90vw / var(--zoom));
 }
 
 .confirm-actions {
@@ -1780,8 +1798,8 @@ td.leaf-title-cell:hover {
   border-radius: 8px;
   padding: 24px 28px;
   width: 700px;
-  max-width: 90vw;
-  max-height: 90vh;
+  max-width: calc(90vw / var(--zoom));
+  max-height: calc(90vh / var(--zoom));
   overflow-y: auto;
 }
 
@@ -1811,7 +1829,7 @@ td.leaf-title-cell:hover {
   border-radius: 8px;
   padding: 24px;
   width: 320px;
-  max-width: 90vw;
+  max-width: calc(90vw / var(--zoom));
 }
 
 /* ---------- aiuto ---------- */
@@ -1849,8 +1867,8 @@ td.leaf-title-cell:hover {
   border-radius: 8px;
   padding: 20px 24px;
   width: 900px;
-  max-width: 94vw;
-  max-height: 90vh;
+  max-width: calc(94vw / var(--zoom));
+  max-height: calc(90vh / var(--zoom));
   overflow-y: auto;
 }
 
@@ -1926,8 +1944,10 @@ td.leaf-title-cell:hover {
   background: var(--color-bg-panel);
   border-radius: 8px;
   padding: 24px;
-  width: 340px;
-  max-width: 90vw;
+  width: 380px;
+  max-width: calc(90vw / var(--zoom));
+  max-height: calc(90vh / var(--zoom));
+  overflow-y: auto;
 }
 
 #settings-box fieldset {
@@ -1941,6 +1961,22 @@ td.leaf-title-cell:hover {
   font-size: 13px;
   font-weight: bold;
   padding: 0 4px;
+}
+
+#settings-zoom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#settings-zoom button {
+  min-width: 30px;
+  padding: 3px 8px;
+}
+
+#settings-zoom output {
+  min-width: 48px;
+  text-align: center;
 }
 
 #settings-box .checkbox-label {
@@ -2043,7 +2079,7 @@ td.leaf-title-cell:hover {
   right: 0;
   z-index: 500;
   width: 590px;
-  max-width: calc(100vw - 40px);
+  max-width: calc(100vw / var(--zoom) - 40px);
   display: flex;
   flex-direction: column;
   background: var(--color-bg-panel);
@@ -2057,7 +2093,7 @@ td.leaf-title-cell:hover {
 }
 
 #notifications-list {
-  max-height: 60vh;
+  max-height: calc(60vh / var(--zoom));
   overflow-y: auto;
 }
 
@@ -2209,7 +2245,7 @@ td.leaf-title-cell:hover {
 
 #node-form textarea {
   min-height: 60px;
-  resize: vertical;
+  resize: none; /* si adatta da sola al testo, vedi fitDescription in modal.js */
 }
 
 /* contatore caratteri sotto la Descrizione: rosso (fisso, leggibile in entrambi i temi
@@ -2495,8 +2531,8 @@ td.leaf-title-cell:hover {
 #gantt-box {
   background: var(--color-bg-panel);
   border-radius: 8px;
-  width: 95vw;
-  height: 90vh;
+  width: calc(95vw / var(--zoom));
+  height: calc(90vh / var(--zoom));
   display: flex;
   flex-direction: column;
   overflow: hidden;

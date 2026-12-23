@@ -25,6 +25,9 @@ export const BRANCH_CLOSED_STATUSES = new Set([8, 10]);
 
 export const STATUS_IN_LISTA = 7;
 
+// delega da accettare o completamento da confermare: qualcuno deve decidere
+export const PENDING_DECISION_SYMBOL = "🙋🏻‍♂️";
+
 export const STATUS_GROUPS = {
   FOCUS: null,
   OPERATIVE: [1, 2, 3, 5],

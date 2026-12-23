@@ -35,6 +35,7 @@ import {
   updateDragTooltip,
   parseISO,
 } from "./timeline.js";
+import { localRect } from "./zoom.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const ROW_HEIGHT = 28; // deve combaciare con .gantt-outline-row (style.css)
@@ -593,7 +594,7 @@ function attachHandleDateTooltip(handle, getDateISO) {
     if (granularity === "giorno") return;
     const iso = getDateISO();
     if (!iso) return;
-    const rect = handle.getBoundingClientRect();
+    const rect = localRect(handle);
     tooltip = createDragTooltip();
     updateDragTooltip(tooltip, parseISO(iso), rect.left + rect.width / 2, rect.top + rect.height / 2);
   });

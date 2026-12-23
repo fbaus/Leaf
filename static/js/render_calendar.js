@@ -18,6 +18,7 @@ import {
 import { renderPlanningInner, refreshPlanningBlocks } from "./render_planning.js";
 import { buildLeafSeries, computeMaxY, buildChartSvg, buildAxisLabels } from "./render_workload_chart.js";
 import { fetchLeavesCarico } from "./api.js";
+import { localRect, pointerX } from "./zoom.js";
 
 const TOOLBAR_HEIGHT = 30; // deve combaciare con l'altezza fissata in .calendar-toolbar (style.css)
 const PROXY_HEIGHT = 14; // deve combaciare con .calendar-scrollbar-proxy (style.css)
@@ -214,7 +215,7 @@ function renderTimelineInner(headerInner, inner, leaves, bodyRows, tableRect, ta
   // Titolo non è più visibile. Una per ogni riga reale (non solo quelle con una barra),
   // stessa misurazione dal DOM usata sotto per le barre
   bodyRows.forEach((tr) => {
-    const rowRect = tr.getBoundingClientRect();
+    const rowRect = localRect(tr);
     const rowLine = document.createElement("div");
     rowLine.className = "calendar-row-line";
     rowLine.style.top = `${rowRect.bottom - tableRect.top - theadHeight}px`;
@@ -240,7 +241,7 @@ function renderTimelineInner(headerInner, inner, leaves, bodyRows, tableRect, ta
     const range = barRangeForNode(node, buckets);
     const tr = bodyRows[i];
     if (!range || !tr) return;
-    const rowRect = tr.getBoundingClientRect();
+    const rowRect = localRect(tr);
     const top = rowRect.top - tableRect.top - theadHeight;
     const height = rowRect.height;
 
@@ -317,16 +318,16 @@ export function renderCalendarOverlay(mainPanel, leaves, opts = {}) {
   if (showWorkloadChart) refreshWorkloadChartData(leaves);
   const chartRowHeight = showWorkloadChart ? CHART_ROW_HEIGHT : 0;
 
-  const tableRect = table.getBoundingClientRect();
-  const theadHeight = table.tHead.getBoundingClientRect().height;
-  const mainPanelRect = mainPanel.getBoundingClientRect();
+  const tableRect = localRect(table);
+  const theadHeight = localRect(table.tHead).height;
+  const mainPanelRect = localRect(mainPanel);
   const mainPanelLeft = mainPanelRect.left;
   // il bordo sinistro del calendario è trascinabile fra le colonne minCol e maxCol (di
   // default, fra Titolo e Descrizione in Foglie): Data di esecuzione e Deadline restano
   // sempre coperte dal calendario, mai scopribili trascinando verso destra
-  const minLeft = table.tHead.rows[0].children[minCol].getBoundingClientRect().right - mainPanelLeft;
-  const maxLeft = table.tHead.rows[0].children[maxCol].getBoundingClientRect().right - mainPanelLeft;
-  const defaultLeft = table.tHead.rows[0].children[defaultCol].getBoundingClientRect().right - mainPanelLeft;
+  const minLeft = localRect(table.tHead.rows[0].children[minCol]).right - mainPanelLeft;
+  const maxLeft = localRect(table.tHead.rows[0].children[maxCol]).right - mainPanelLeft;
+  const defaultLeft = localRect(table.tHead.rows[0].children[defaultCol]).right - mainPanelLeft;
   const colOffset =
     state.calendarLeftOffset === null
       ? defaultLeft
@@ -350,7 +351,7 @@ export function renderCalendarOverlay(mainPanel, leaves, opts = {}) {
     e.preventDefault();
     cancelActiveDrag();
     const onMouseMove = (moveEvent) => {
-      const newLeft = Math.min(Math.max(moveEvent.clientX - mainPanelLeft, minLeft), maxLeft);
+      const newLeft = Math.min(Math.max(pointerX(moveEvent) - mainPanelLeft, minLeft), maxLeft);
       overlay.style.left = `${newLeft}px`;
       state.calendarLeftOffset = newLeft;
     };

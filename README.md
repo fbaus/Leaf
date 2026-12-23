@@ -21,7 +21,7 @@ Leaf è un gestore di attività personale/multiutente organizzato ad albero: ogn
   - [Calendario, Pianificazione e Gantt](#calendario-pianificazione-e-gantt)
   - [Delega fra utenti](#delega-fra-utenti)
   - [Notifiche](#notifiche)
-  - [Tema chiaro/scuro](#tema-chiaroscuro)
+  - [Impostazioni](#impostazioni)
 - [Gestione utenti (amministrazione)](#gestione-utenti-amministrazione)
 - [Backup del database](#backup-del-database)
 - [Per chi sviluppa](#per-chi-sviluppa)
@@ -163,8 +163,8 @@ Sulla Configurazione di una foglia, sotto al form principale, si può tenere una
 Una foglia Aperta con deadline già impostata si può delegare (bottone "Delega" nella Configurazione) a un altro utente registrato oppure a un nome esterno libero. La delega interna segue tre fasi:
 
 1. **Assegnazione** — l'esecutore ne diventa subito proprietario (può costruirci sotto un proprio sottoalbero privato); il committente continua a vederla, in sola lettura, e può negoziare via Messaggi.
-2. **Accettazione** — l'esecutore accetta o rifiuta la delega. Finché è in attesa, compare il simbolo 🤝 sia per l'esecutore che per il committente (anche risalendo, come indicatore, fino ai nodi antenati se l'albero è collassato).
-3. **Completamento e conferma** — quando l'esecutore chiude la foglia come Completato, non si chiude subito in via definitiva: il committente deve **confermarla** (chiusura definitiva) o **rifiutarla** (il task riapre, di nuovo attivo per l'esecutore). Anche questa attesa mostra 🤝, con la stessa propagazione verso la radice. Una volta confermato, il task non è più modificabile da nessuno (nemmeno dall'esecutore) tranne che nel suo stato aperto/chiuso. Se l'esecutore ha scomposto il task in sotto-attività, la conferma parte quando risultano tutte chiuse con almeno una Completata; dopo un rifiuto le sotto-attività restano com'erano, e l'esecutore ne riapre o ne aggiunge una per poi completarla di nuovo.
+2. **Accettazione** — l'esecutore accetta o rifiuta la delega. Finché è in attesa, compare il simbolo 🙋🏻‍♂️ sia per l'esecutore che per il committente (anche risalendo, come indicatore, fino ai nodi antenati se l'albero è collassato).
+3. **Completamento e conferma** — quando l'esecutore chiude la foglia come Completato, non si chiude subito in via definitiva: il committente deve **confermarla** (chiusura definitiva) o **rifiutarla** (il task riapre, di nuovo attivo per l'esecutore). Anche questa attesa mostra 🙋🏻‍♂️, con la stessa propagazione verso la radice. Una volta confermato, il task non è più modificabile da nessuno (nemmeno dall'esecutore) tranne che nel suo stato aperto/chiuso. Se l'esecutore ha scomposto il task in sotto-attività, la conferma parte quando risultano tutte chiuse con almeno una Completata; dopo un rifiuto le sotto-attività restano com'erano, e l'esecutore ne riapre o ne aggiunge una per poi completarla di nuovo.
 
 Un task delegato non è mai eliminabile dal suo esecutore: solo un utente superuser può farlo.
 
@@ -172,7 +172,7 @@ Finché la delega è attiva e aperta, il committente non vede la progressione in
 
 ### Notifiche
 
-Il badge ⏰ (deadline superata) e, solo in Vista Foglie, ⚠️ (deadline entro 7 giorni) sono indicatori "live": riflettono semplicemente la data odierna, senza bisogno di essere confermati — spariscono da soli spostando la deadline o chiudendo il task. Il 🤝 segnala una delega o un completamento in attesa e resta finché non arriva una vera decisione (accetta/rifiuta, conferma/rifiuta completamento).
+Il badge ⏰ (deadline superata) e, solo in Vista Foglie, ⚠️ (deadline entro 7 giorni) sono indicatori "live": riflettono semplicemente la data odierna, senza bisogno di essere confermati — spariscono da soli spostando la deadline o chiudendo il task. Il 🙋🏻‍♂️ segnala una delega o un completamento in attesa e resta finché non arriva una vera decisione (accetta/rifiuta, conferma/rifiuta completamento).
 
 **Centro notifiche**: il proprio nome, in alto a destra, è un bottone con un pallino rosso che riporta il numero di notifiche da leggere. Cliccandolo si apre lo storico (data, mittente, messaggio, progetto radice), dalla più recente:
 
@@ -198,9 +198,15 @@ Modifiche consecutive: se l'esecutore modifica di nuovo lo stesso parametro (dea
 
 Cliccando sul messaggio la notifica diventa letta e si salta al task nell'Albero (nella vista Banane per una banana senza posto nell'Albero), aprendo la chat se è un nuovo messaggio; la tendina resta aperta finché non si riclicca il nome, si cambia vista o si apre la Configurazione o il Gantt. In fondo, "Segna tutte come già lette". Su un database esistente vanno eseguite una tantum `python migrate_notifications.py` e `python migrate_branch_completion.py`.
 
-### Tema chiaro/scuro
+### Impostazioni
 
-Dall'icona ⚙️ in alto a destra si sceglie fra tema Chiaro, Scuro o Automatico (segue le impostazioni del sistema) — preferenza salvata nel browser, non nell'account.
+Dall'icona ⚙️ in alto a destra si sceglie fra tema Chiaro, Scuro o Automatico (segue le impostazioni del sistema) — preferenza salvata nel browser, non nell'account. Dalla stessa finestra:
+
+- **Zoom** dell'interfaccia, dal 70% al 150% (salvato nel browser).
+- **Ordine delle foglie nell'Albero**: data di creazione, stato o data di scadenza. Si riordinano solo le foglie fra loro, i rami restano al loro posto.
+- **Visualizza task chiusi nell'Albero**: con "No" spariscono le foglie chiuse (completate, interrotte, in quarantena) e i rami interamente chiusi; restano in vista quelli che aspettano una decisione 🙋🏻‍♂️.
+
+Le opzioni dell'Albero e i filtri della vista Foglie (gruppo di stato, ordinamento, progetti spuntati) sono ricordati per ogni utente, sul browser in uso. Un progetto nuovo entra sempre spuntato.
 
 ## Gestione utenti (amministrazione)
 

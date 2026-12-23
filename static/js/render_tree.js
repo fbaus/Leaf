@@ -10,6 +10,10 @@ import {
   codeSuffix,
   isTicketOfMine,
   STATUS_IN_LISTA,
+  PENDING_DECISION_SYMBOL,
+  CLOSED_STATUSES,
+  STATUS_ORDER,
+  dateSortKey,
 } from "./utils.js";
 import { deleteTask, setFocus, moveTask } from "./api.js";
 import { openCreateModal, openEditModal } from "./modal.js";
@@ -22,6 +26,56 @@ import { startCodeDrag, endCodeDrag, codeAllowsDrop } from "./code_drop.js";
 function subtreeMatches(node, searchText) {
   if (matchesSearch(node, searchText)) return true;
   return node.children.some((c) => subtreeMatches(c, searchText));
+}
+
+// ---------------------------------------------------------------------------
+// Opzioni dell'Albero (Impostazioni): ordine delle foglie e task chiusi
+// ---------------------------------------------------------------------------
+
+// foglia "per chi guarda": senza figli visibili (una delega che l'esecutore ha scomposto
+// resta una foglia per il committente)
+const isTreeLeaf = (node) => node.children.length === 0;
+
+function compareLeaves(a, b) {
+  if (state.treeSort === "deadline") {
+    return dateSortKey(a.deadline).localeCompare(dateSortKey(b.deadline)) || a.id - b.id;
+  }
+  const rank = (n) => (n.status ? STATUS_ORDER.indexOf(n.status) : STATUS_ORDER.length);
+  return rank(a) - rank(b) || a.id - b.id;
+}
+
+// si riordinano solo le foglie fra loro: i rami non hanno uno status e restano al loro
+// posto. I nodi arrivano già in ordine di creazione (GET /tasks ordina per id)
+function sortLeaves(siblings) {
+  if (state.treeSort === "created") return siblings;
+  const leaves = siblings.filter(isTreeLeaf).sort(compareLeaves);
+  return siblings.map((n) => (isTreeLeaf(n) ? leaves.shift() : n));
+}
+
+// un ramo è chiuso se marcato tale o se lo sono tutti i suoi figli. Resta visibile ciò che
+// aspetta una decisione (delega da accettare, completamento da confermare o rifiutato) e il
+// nodo a cui si è appena saltati da un'altra vista
+function isVisibleInTree(node) {
+  if (state.treeShowClosed) return true;
+  if (node.id === state.treeRevealedId) return true;
+  if (node.delegation_status === "in_attesa" || node.completion_pending) return true;
+  if (node.completion_decision === "rifiutato") return true;
+  if (isTreeLeaf(node)) return !CLOSED_STATUSES.has(node.status);
+  if (!node.branch_closed_status) return node.children.some(isVisibleInTree);
+  return node.children.some(hasReasonToShowInClosedBranch);
+}
+
+// dentro un ramo marcato chiuso le foglie aperte non bastano a tenerlo in vista
+function hasReasonToShowInClosedBranch(node) {
+  return node.id === state.treeRevealedId
+    || node.delegation_status === "in_attesa"
+    || !!node.completion_pending
+    || node.children.some(hasReasonToShowInClosedBranch);
+}
+
+// figli (o progetti) da disegnare, nell'ordine scelto
+function siblingsToShow(siblings) {
+  return sortLeaves(siblings.filter(isVisibleInTree));
 }
 
 function statusBadge(node) {
@@ -322,7 +376,7 @@ function renderNode(node, searchText) {
   // 🍌 distingue una banana (arrivata dal canale di delega "ticket", senza una vera casa
   // nell'albero di chi l'ha creata) da un progetto vero e da una delega interna nata da una
   // foglia già del committente: permanente, in ogni stato (in attesa/accettata/completata),
-  // a differenza di 🤝 che segnala solo le due fasi di attesa-decisione — vedi ticket_owner_id
+  // a differenza di 🙋🏻‍♂️ che segnala solo le due fasi di attesa-decisione — vedi ticket_owner_id
   // in app.py. A sinistra del titolo, non a destra come gli altri badge.
   if (node.ticket_owner_id != null) {
     const tooltip = node.committente_user_id === state.currentUser?.id
@@ -365,7 +419,7 @@ function renderNode(node, searchText) {
   // solo la presenza, in profondità, di una foglia scaduta senza dover espandere il ramo
   else if (node.expired_descendant) row.appendChild(makeBadge("⏰", "Contiene una sotto-attività con deadline superata"));
 
-  // 🤝 è mirato alle due fasi di attesa-decisione (accettazione della delega, conferma del
+  // 🙋🏻‍♂️ è mirato alle due fasi di attesa-decisione (accettazione della delega, conferma del
   // completamento), non un indicatore permanente "questo task è delegato": durante il
   // normale lavoro già accettato (delegation_status === 'accettata' e nessun completamento
   // in attesa) non compare. Resta acceso finché non arriva davvero una decisione (accetta/rifiuta,
@@ -374,14 +428,14 @@ function renderNode(node, searchText) {
     const tooltip = node.completion_pending
       ? (isOwner ? "Completamento in attesa di conferma del committente" : "Completamento da confermare")
       : (isOwner ? `Delegato da: ${node.committente_username} (in attesa)` : `Delegato a: ${node.executor_username} (in attesa)`);
-    row.appendChild(makeBadge("🤝", tooltip, null, "delegation-badge"));
+    row.appendChild(makeBadge(PENDING_DECISION_SYMBOL, tooltip, null, "delegation-badge"));
   } else if (node.delegation_pending_descendant || node.completion_pending_descendant) {
     // stessa idea di expired_descendant: un ramo collassato deve comunque segnalare che, in
     // profondità, una delega/un completamento aspetta una decisione, senza doverlo espandere
     const tooltip = node.completion_pending_descendant
       ? "Contiene un completamento in attesa di conferma"
       : "Contiene una delega in attesa di accettazione";
-    row.appendChild(makeBadge("🤝", tooltip, null, "delegation-badge"));
+    row.appendChild(makeBadge(PENDING_DECISION_SYMBOL, tooltip, null, "delegation-badge"));
   }
 
   row.addEventListener("contextmenu", (e) => {
@@ -392,7 +446,10 @@ function renderNode(node, searchText) {
   li.appendChild(row);
 
   if (childrenUl) {
-    node.children
+    // un ramo in vista con soli figli chiusi (es. completamento da confermare) li mostra
+    // comunque, invece di aprirsi sul vuoto
+    const shown = siblingsToShow(node.children);
+    (shown.length > 0 ? shown : sortLeaves(node.children))
       .filter((c) => !searchText || subtreeMatches(c, searchText))
       .forEach((c) => childrenUl.appendChild(renderNode(c, searchText)));
     li.appendChild(childrenUl);
@@ -544,7 +601,7 @@ export function renderTree(container) {
 
   const childrenUl = document.createElement("ul");
   childrenUl.className = "tree-children";
-  tree
+  siblingsToShow(tree)
     .filter((n) => !searchText || subtreeMatches(n, searchText))
     .forEach((n) => childrenUl.appendChild(renderNode(n, searchText)));
 

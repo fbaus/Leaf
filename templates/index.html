@@ -14,6 +14,10 @@
         if (theme === "light" || theme === "dark") {
           document.documentElement.dataset.theme = theme;
         }
+        var zoom = Number(localStorage.getItem("leaf-zoom")); // vedi zoom.js
+        if (zoom >= 70 && zoom <= 150) {
+          document.documentElement.style.setProperty("--zoom", zoom / 100);
+        }
       } catch (e) {
         /* localStorage non disponibile (es. cookie di terze parti bloccati): resta il tema automatico */
       }
@@ -59,7 +63,7 @@
 
   <div id="workspace">
     <div id="main-panel"></div>
-    <div id="panel-resize-handle" class="tree-only"></div>
+    <div id="panel-resize-handle"></div>
     <div id="side-panel"></div>
   </div>
 
@@ -76,6 +80,36 @@
         </label>
         <label class="checkbox-label">
           <input type="radio" name="theme" value="dark"> Scuro
+        </label>
+      </fieldset>
+      <fieldset>
+        <legend>Zoom</legend>
+        <div id="settings-zoom">
+          <button type="button" id="zoom-out" aria-label="Riduci">−</button>
+          <output id="zoom-value"></output>
+          <button type="button" id="zoom-in" aria-label="Ingrandisci">+</button>
+          <button type="button" id="zoom-reset">Ripristina</button>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Nella vista Albero ordina le foglie per</legend>
+        <label class="checkbox-label">
+          <input type="radio" name="tree-sort" value="created"> Data di creazione
+        </label>
+        <label class="checkbox-label">
+          <input type="radio" name="tree-sort" value="status"> Stato
+        </label>
+        <label class="checkbox-label">
+          <input type="radio" name="tree-sort" value="deadline"> Data di scadenza
+        </label>
+      </fieldset>
+      <fieldset>
+        <legend>Visualizza task chiusi nella vista Albero</legend>
+        <label class="checkbox-label">
+          <input type="radio" name="tree-show-closed" value="yes"> Sì
+        </label>
+        <label class="checkbox-label">
+          <input type="radio" name="tree-show-closed" value="no"> No
         </label>
       </fieldset>
       <div class="modal-actions">
@@ -101,7 +135,7 @@
             <li><span class="help-sym">⏰</span> Deadline superata (sul ramo: in una sotto-attività)</li>
             <li><span class="help-sym">⚠️</span> Deadline entro 7 giorni (Foglie)</li>
             <li><span class="help-sym"><span class="missing-estimate-dot"></span></span> Manca il tempo stimato (progetto con codice)</li>
-            <li><span class="help-sym">🤝</span> Delega o completamento in attesa di decisione</li>
+            <li><span class="help-sym">🙋🏻‍♂️</span> Delega o completamento in attesa di decisione</li>
             <li><span class="help-sym">🍌</span> Banana (lanciata o ricevuta)</li>
             <li><span class="help-sym">🔗</span> Dipendenze aperte (Foglie: clic per evidenziarle)</li>
           </ul>

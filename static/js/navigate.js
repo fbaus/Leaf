@@ -34,6 +34,7 @@ export async function jumpToTree(nodeId) {
   ancestorIds.forEach((id) => state.expandedIds.add(id));
   state.expandedIds.add(USER_ROOT_KEY);
   state.currentView = "albero";
+  state.treeRevealedId = nodeId;
   state.scrollToNodeId = nodeId;
   rerender();
 }

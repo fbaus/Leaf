@@ -217,7 +217,7 @@ function applyOpenTaskRules() {
 // campi Interna/Esterna e bottoni Delega: separata da applyOpenTaskRules perché va riapplicata
 // anche dopo applyCompletionLock(false), che riabilita in blocco ogni controllo del form
 function applyAssegnazioneRules() {
-  const canAssign = !!(fieldExecutionDate.value && fieldDeadline.value);
+  const canAssign = !!(fieldExecutionDate.value && fieldDeadline.value) && fieldLabel.value === "APERTO";
   fieldAssegnato.disabled = !canAssign;
   fieldAssegnatoInterna.disabled = !canAssign;
   // il bottone Delega resta inattivo finché non è indicato un esecutore, interno o esterno
@@ -281,6 +281,7 @@ function updateLabelVisibility(node) {
   if (!openMode) {
     modalSubmit.disabled = false;
     fieldDeadlineLabel.classList.remove("field-warning");
+    applyAssegnazioneRules();
   } else {
     applyOpenTaskRules();
   }
@@ -311,12 +312,15 @@ async function populateInternaSelect() {
   }
 }
 
+// nodo nuovo: si può delegare subito, senza salvarlo e riaprirlo (vedi createAndDelegate)
 function applyAssegnazioneCreateMode() {
   fieldAssegnazioneEditableWrapper.classList.remove("hidden");
-  fieldAssegnazioneInternaControls.classList.add("hidden");
+  fieldAssegnazioneInternaControls.classList.remove("hidden");
   fieldAssegnatoEsternaWrapper.classList.remove("hidden");
-  delegaBtn.classList.add("hidden");
-  delegaBananaBtn.classList.add("hidden");
+  fieldAssegnatoInterna.value = "";
+  populateInternaSelect();
+  delegaBtn.classList.remove("hidden");
+  delegaBananaBtn.classList.remove("hidden");
   ritiraEsternaBtn.classList.add("hidden");
   fieldAssegnazioneExecutorWrapper.classList.add("hidden");
   fieldAssegnazioneCommittenteWrapper.classList.add("hidden");
@@ -325,9 +329,8 @@ function applyAssegnazioneCreateMode() {
   cancelNoticeWrapper.classList.add("hidden");
 }
 
-// creazione di un ticket: a differenza della creazione normale (solo testo libero, la
-// delega interna passa sempre dal bottone Delega su un nodo già salvato), qui serve subito
-// il campo interno — submitForm incatena createTask+delegateTask in un solo submit. Niente
+// creazione di un ticket: niente bottoni Delega, la delega è implicita nel Salva —
+// submitForm incatena createTask+delegateTask in un solo submit. Niente
 // delega esterna: un ticket è concepito per un collega specifico e registrato, un nome
 // libero non ha un modo sensato di "ricevere" un ticket nella sua vista Ticket
 function applyAssegnazioneTicketCreateMode() {
@@ -446,21 +449,42 @@ function applyAssegnazioneSection(node, isOwner) {
   }
 }
 
+// nodo nuovo: crea e delega in un colpo solo. Se la delega non riesce il task esiste già, e
+// un secondo tentativo dalla stessa finestra ne creerebbe un altro: si riapre in modifica
+async function createAndDelegate(delegation) {
+  const { id } = await createTask({ ...buildPayload(), assegnato: null, parent_id: creatingParentId });
+  try {
+    await delegateTask(id, delegation);
+  } catch (err) {
+    alert(`Il task è stato creato ma non delegato: ${err.message}`);
+    await reload();
+    const created = state.tasks.find((t) => t.id === id);
+    if (created) await openEditModal(created);
+    else closeModal();
+    return;
+  }
+  closeModal();
+  afterSaveCallback();
+}
+
 async function delegateFromModal(asTicket) {
-  if (editingId === null) return;
+  if (mode === "create" && !form.reportValidity()) return;
   const executorUsername = fieldAssegnatoInterna.value || null;
   const externalName = fieldAssegnato.value.trim() || null;
   if (executorUsername && externalName) {
     alert("Compila solo uno dei due campi (Interna o Esterna)");
     return;
   }
+  const delegation = { executor_username: executorUsername, external_name: externalName, as_ticket: asTicket };
   try {
+    if (mode === "create") {
+      await createAndDelegate(delegation);
+      return;
+    }
     // Delega vale anche come Salva: le modifiche fatte nel form (titolo, date, descrizione...)
     // partono con la delega, senza dover premere prima Salva
     await updateTask(editingId, buildPayload());
-    await delegateTask(editingId, {
-      executor_username: executorUsername, external_name: externalName, as_ticket: asTicket,
-    });
+    await delegateTask(editingId, delegation);
     closeModal();
     afterSaveCallback();
   } catch (err) {
@@ -755,10 +779,31 @@ function resetDescriptionCounter() {
   updateDescriptionCounter();
 }
 
+// la Descrizione è sempre alta quanto il suo testo, e la finestra cresce con lei (oltre lo
+// schermo scorre la finestra, non il campo). Va misurata a finestra già visibile
+function fitDescription() {
+  fieldDescription.style.height = "auto";
+  const borders = fieldDescription.offsetHeight - fieldDescription.clientHeight;
+  // +1: con lo zoom le altezze sono frazionarie e scrollHeight è arrotondato
+  fieldDescription.style.height = `${fieldDescription.scrollHeight + borders + 1}px`;
+}
+
+function showModal() {
+  overlay.classList.remove("hidden");
+  fitDescription();
+  fieldTitle.focus();
+}
+
 export function initModal(onSaved) {
   afterSaveCallback = onSaved;
 
-  fieldDescription.addEventListener("input", updateDescriptionCounter);
+  fieldDescription.addEventListener("input", () => {
+    updateDescriptionCounter();
+    fitDescription();
+  });
+  window.addEventListener("resize", () => {
+    if (!overlay.classList.contains("hidden")) fitDescription();
+  });
   fieldDescription.addEventListener("paste", (e) => {
     const pasted = e.clipboardData?.getData("text") ?? "";
     // il browser normalizza i \r\n incollati in \n: contare come lui
@@ -829,8 +874,7 @@ export function openCreateModal(parentId) {
   fieldFocusWrapper.classList.add("hidden"); // idem: il focus si attiva solo su un nodo esistente
   fieldBranchCloseRow.classList.add("hidden"); // idem: serve un ramo già esistente con figli
 
-  overlay.classList.remove("hidden");
-  fieldTitle.focus();
+  showModal();
 }
 
 // canale di delega "ticket": una foglia senza casa nell'albero del committente (parent_id
@@ -876,8 +920,7 @@ export function openCreateTicketModal(parentId = null) {
   fieldFocusWrapper.classList.add("hidden");
   fieldBranchCloseRow.classList.add("hidden");
 
-  overlay.classList.remove("hidden");
-  fieldTitle.focus();
+  showModal();
 }
 
 function parseProjectCode(code) {
@@ -1081,8 +1124,7 @@ export async function openEditModal(node) {
   nodeFieldset.disabled = !isOwner;
   modalSubmit.classList.toggle("hidden", !isOwner);
 
-  overlay.classList.remove("hidden");
-  fieldTitle.focus();
+  showModal();
 }
 
 function closeModal() {
@@ -1165,6 +1207,13 @@ async function submitForm() {
     } catch (err) {
       alert(err.message);
     }
+    return;
+  }
+
+  // esecutore interno scelto ma Salva al posto di Delega: come per il nome esterno, che in
+  // creazione parte col Salva, la scelta non va persa in silenzio
+  if (mode === "create" && fieldAssegnatoInterna.value && !fieldAssegnatoInterna.disabled) {
+    await delegateFromModal(false);
     return;
   }
 

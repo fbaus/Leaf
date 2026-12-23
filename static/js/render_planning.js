@@ -19,6 +19,7 @@ import {
   beginExclusiveDrag,
   endExclusiveDrag,
 } from "./timeline.js";
+import { localRect, pointerX, pointerY } from "./zoom.js";
 
 function formatHourLabel(hour) {
   return `${String(hour).padStart(2, "0")}:00`;
@@ -70,10 +71,10 @@ function attachPlanningCreateDrag(inner, leaves, rowRanges, days, dayWidth) {
     if (e.button !== 0) return;
     if (e.target.closest(".planning-block")) return;
 
-    const innerRect = inner.getBoundingClientRect();
+    const innerRect = localRect(inner);
     // rowRanges è già nello spazio locale di .calendar-inner (vedi dove viene costruito),
     // che ora coincide con innerRect stesso: nessuna conversione aggiuntiva necessaria
-    const yRelativeToTable = e.clientY - innerRect.top;
+    const yRelativeToTable = pointerY(e) - innerRect.top;
     const rowIndex = rowIndexForY(rowRanges, yRelativeToTable);
     if (rowIndex < 0) return;
     const node = leaves[rowIndex];
@@ -82,7 +83,7 @@ function attachPlanningCreateDrag(inner, leaves, rowRanges, days, dayWidth) {
 
     e.preventDefault();
 
-    const xStart = e.clientX - innerRect.left;
+    const xStart = pointerX(e) - innerRect.left;
     const anchor = planningXToMinutes(xStart);
     const dayStartX = anchor.dayIndex * dayWidth;
     const dayEndX = dayStartX + dayWidth - 1;
@@ -111,13 +112,13 @@ function attachPlanningCreateDrag(inner, leaves, rowRanges, days, dayWidth) {
     const onMouseMove = (moveEvent) => {
       // il blocco non attraversa la mezzanotte: la X resta clampata dentro il giorno
       // in cui è iniziato il trascinamento, prima ancora di convertirla in minuti
-      const rawX = moveEvent.clientX - innerRect.left;
+      const rawX = pointerX(moveEvent) - innerRect.left;
       const clampedX = Math.min(Math.max(rawX, dayStartX), dayEndX);
       const current = planningXToMinutes(clampedX);
       lastRange = updateBar(current);
       tooltip.textContent = `${formatMinutes(lastRange.startMin)} – ${formatMinutes(lastRange.endMin)}`;
-      tooltip.style.left = `${moveEvent.clientX + 14}px`;
-      tooltip.style.top = `${moveEvent.clientY - 28}px`;
+      tooltip.style.left = `${pointerX(moveEvent) + 14}px`;
+      tooltip.style.top = `${pointerY(moveEvent) - 28}px`;
     };
 
     const onMouseUp = () => {
@@ -155,7 +156,7 @@ function attachPlanningHandleDrag(handle, edge, block, dayIndex, dayWidth, inner
     e.preventDefault();
     e.stopPropagation();
 
-    const innerLeft = inner.getBoundingClientRect().left;
+    const innerLeft = localRect(inner).left;
     const dayStartX = dayIndex * dayWidth;
     const dayEndX = dayStartX + dayWidth - 1;
     const originalStart = block.start_min;
@@ -166,7 +167,7 @@ function attachPlanningHandleDrag(handle, edge, block, dayIndex, dayWidth, inner
     const tooltip = createDragTooltip();
 
     const onMouseMove = (moveEvent) => {
-      const rawX = moveEvent.clientX - innerLeft;
+      const rawX = pointerX(moveEvent) - innerLeft;
       const clampedX = Math.min(Math.max(rawX, dayStartX), dayEndX);
       const { minutes } = planningXToMinutes(clampedX);
 
@@ -182,8 +183,8 @@ function attachPlanningHandleDrag(handle, edge, block, dayIndex, dayWidth, inner
       bar.style.width = `${Math.max(right - left - 2, 2)}px`;
 
       tooltip.textContent = `${formatMinutes(currentStart)} – ${formatMinutes(currentEnd)}`;
-      tooltip.style.left = `${moveEvent.clientX + 14}px`;
-      tooltip.style.top = `${moveEvent.clientY - 28}px`;
+      tooltip.style.left = `${pointerX(moveEvent) + 14}px`;
+      tooltip.style.top = `${pointerY(moveEvent) - 28}px`;
     };
 
     const onMouseUp = () => {
@@ -300,7 +301,7 @@ export function renderPlanningInner(headerInner, inner, leaves, bodyRows, tableR
   // Già nello spazio locale di .calendar-inner (origine = cima dell'area righe, sotto la
   // fascia intestazione ora in un contenitore separato), non nello spazio della <table> reale
   const rowRanges = bodyRows.map((tr) => {
-    const r = tr.getBoundingClientRect();
+    const r = localRect(tr);
     return { top: r.top - tableRect.top - theadHeight, bottom: r.bottom - tableRect.top - theadHeight };
   });
   rowRanges.forEach((r) => {

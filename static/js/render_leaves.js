@@ -20,6 +20,7 @@ import {
   openLeafDescendants,
   delegationCellText,
   STATUS_IN_LISTA,
+  PENDING_DECISION_SYMBOL,
 } from "./utils.js";
 import { setFocus } from "./api.js";
 import { openEditModal } from "./modal.js";
@@ -27,6 +28,8 @@ import { jumpToTree, jumpToTicket } from "./navigate.js";
 import { toggleDependencyHighlight } from "./deps_highlight.js";
 import { renderCalendarOverlay, CHART_ROW_HEIGHT, isWorkloadChartVisible } from "./render_calendar.js";
 import { showContextMenu } from "./context_menu.js";
+import { measureNaturalWidths, applyColumnWidths } from "./column_widths.js";
+import { localRect } from "./zoom.js";
 
 // esclude dal filtro "Progetti" solo le banane solitarie DI CUI SONO COMMITTENTE: per me non
 // sono un progetto selezionabile, non ho una posizione nell'albero da cui filtrarle (quelle
@@ -51,6 +54,33 @@ function isRootIncluded(rootId) {
 // (non hanno un progetto radice mio da selezionare). Vive nello stesso state.leafFilters.rootIds
 // dei progetti, come chiave non numerica
 const BANANE_FILTER_KEY = "BANANE";
+
+// voci del filtro Progetti: i progetti radice più "🍌 BANANE"
+function filterEntries() {
+  const entries = getRootNodes(state.tasks).map((root) => ({ key: root.id, label: root.title }));
+  entries.push({ key: BANANE_FILTER_KEY, label: "🍌 BANANE" });
+  return entries;
+}
+
+// la selezione dei progetti è ricordata fra una sessione e l'altra (prefs.js): un progetto
+// comparso dopo averla fatta entra spuntato, altrimenti i suoi task resterebbero nascosti
+// senza che l'utente l'abbia mai deciso
+function includeNewRoots() {
+  const filters = state.leafFilters;
+  if (filters.rootIds === null) {
+    filters.knownRootIds = null;
+    return;
+  }
+  const keys = filterEntries().map((e) => e.key);
+  if (filters.knownRootIds === null) {
+    filters.knownRootIds = new Set(keys);
+    return;
+  }
+  keys.filter((key) => !filters.knownRootIds.has(key)).forEach((key) => {
+    filters.knownRootIds.add(key);
+    filters.rootIds.add(key);
+  });
+}
 
 // ordine "congelato" delle righe (elenco di id), per non far saltare di posizione una riga
 // quando si posticipa/anticipa una data dal calendario: un salvataggio dal calendario
@@ -120,7 +150,7 @@ function renderFilterBar(mainPanel) {
   // l'header della tabella (sticky, vedi .leaves-table thead th in style.css) si aggancia
   // esattamente sotto a questa barra: la sua altezza reale (non fissa, i bottoni possono
   // andare a capo) va misurata qui, non indovinata in CSS
-  mainPanel.style.setProperty("--filter-bar-height", `${bar.getBoundingClientRect().height}px`);
+  mainPanel.style.setProperty("--filter-bar-height", `${localRect(bar).height}px`);
 
   // col grafico del carico di lavoro visibile (vedi CHART_ROW_HEIGHT/isWorkloadChartVisible
   // in render_calendar.js), la <table> reale sotto va spinta più in basso di quel tanto in
@@ -146,11 +176,7 @@ const TITLE_MIN_PX = 140;
 const DESC_MIN_PX = 80;
 
 function fitColumns(table, mainPanel, visibleRowCount) {
-  const headerCells = [...table.tHead.rows[0].children];
-  table.querySelector("colgroup")?.remove();
-  table.style.tableLayout = "auto";
-  table.style.width = "max-content";
-  const natural = headerCells.map((th) => Math.ceil(th.getBoundingClientRect().width));
+  const natural = measureNaturalWidths(table);
   // le righe di misura servivano solo qui: via prima di leggere lo spazio disponibile (la
   // loro presenza può aggiungere la barra di scorrimento verticale) e prima del calendario,
   // che allinea le sue barre riga per riga sulle foglie visibili
@@ -172,16 +198,7 @@ function fitColumns(table, mainPanel, visibleRowCount) {
     title = Math.max(rest - DESC_MIN_PX, TITLE_MIN_PX);
   }
   const widths = natural.map((w, i) => (i === TITLE_COL ? title : i === DESC_COL ? desc : w));
-
-  const colgroup = document.createElement("colgroup");
-  widths.forEach((w) => {
-    const col = document.createElement("col");
-    col.style.width = `${w}px`;
-    colgroup.appendChild(col);
-  });
-  table.insertBefore(colgroup, table.firstChild);
-  table.style.tableLayout = "fixed";
-  table.style.width = `${widths.reduce((a, b) => a + b, 0)}px`;
+  applyColumnWidths(table, widths);
 }
 
 // ridimensionare la finestra (o il pannello laterale) cambia lo spazio disponibile: si
@@ -301,7 +318,7 @@ function renderTable(mainPanel, tasksById) {
       titleText.onclick = () => jumpToTree(node.id);
     }
 
-    // 🍌 permanente (a differenza di 🤝 qui sotto): distingue una banana da una delega interna
+    // 🍌 permanente (a differenza di 🙋🏻‍♂️ qui sotto): distingue una banana da una delega interna
     // nata da una foglia già del committente — stessa condizione di render_tree.js. A sinistra
     // del titolo, non a destra come gli altri badge di questa riga.
     if (node.ticket_owner_id != null) {
@@ -334,14 +351,14 @@ function renderTable(mainPanel, tasksById) {
       titleRow.appendChild(makeBadge("⚠️", "Deadline entro 7 giorni", "#f9a825", "deadline-warning-badge"));
     }
 
-    // 🤝 è mirato alle due fasi di attesa-decisione (accettazione della delega, conferma del
+    // 🙋🏻‍♂️ è mirato alle due fasi di attesa-decisione (accettazione della delega, conferma del
     // completamento), non un indicatore permanente "questo task è delegato" — vedi la stessa
     // condizione in render_tree.js
     if (node.executor_user_id != null && (node.delegation_status === "in_attesa" || node.completion_pending)) {
       const tooltip = node.completion_pending
         ? (isOwner ? "Completamento in attesa di conferma del committente" : "Completamento da confermare")
         : (isOwner ? `Delegato da: ${node.committente_username} (in attesa)` : `Delegato a: ${node.executor_username} (in attesa)`);
-      titleRow.appendChild(makeBadge("🤝", tooltip, null, "delegation-badge"));
+      titleRow.appendChild(makeBadge(PENDING_DECISION_SYMBOL, tooltip, null, "delegation-badge"));
     }
 
     // due tag distinti, uno per tipo di dipendenza, entrambi accanto al titolo: quello
@@ -503,8 +520,7 @@ function renderChecklist(sidePanel) {
   codeActions.appendChild(withoutCodeBtn);
   box.appendChild(codeActions);
 
-  const entries = getRootNodes(state.tasks).map((root) => ({ key: root.id, label: root.title }));
-  entries.push({ key: BANANE_FILTER_KEY, label: "🍌 BANANE" });
+  const entries = filterEntries();
   entries.forEach(({ key, label: text }) => {
     const label = document.createElement("label");
     const checkbox = document.createElement("input");
@@ -529,6 +545,7 @@ function renderChecklist(sidePanel) {
 
 export function renderLeaves(mainPanel, sidePanel) {
   const tasksById = byId(state.tasks);
+  includeNewRoots();
   renderFilterBar(mainPanel);
   // il pannello "Progetti" va popolato PRIMA della tabella: parte vuoto (display:none via
   // CSS) e la sua larghezza reale (280px) si aggiunge solo una volta riempito, restringendo
