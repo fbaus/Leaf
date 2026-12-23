@@ -71,6 +71,7 @@ e) Migrazioni del database — lanciarle SEMPRE tutte, ad ogni aggiornamento.
     .\venv\Scripts\python.exe migrate_mcp_write.py
     .\venv\Scripts\python.exe migrate_banana_link.py
     .\venv\Scripts\python.exe migrate_description_1000.py
+    .\venv\Scripts\python.exe migrate_notifications.py
         atteso per ciascuna:  "... già presente." (o "... aggiunta.") + "Migrazione completata."
 
 f) Riavvia

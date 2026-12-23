@@ -31,7 +31,18 @@
       <button class="view-btn" data-view="ticket">Banane</button>
     </nav>
     <div id="user-info" class="hidden">
-      <span id="current-username"></span>
+      <div id="user-menu">
+        <button id="user-btn" type="button" title="Notifiche" aria-expanded="false" aria-controls="notifications-panel">
+          <span id="current-username"></span>
+          <span id="user-unread-dot" class="hidden"></span>
+        </button>
+        <div id="notifications-panel" class="hidden">
+          <div id="notifications-list"></div>
+          <div id="notifications-footer">
+            <button id="notifications-read-all" type="button">Segna tutte come già lette</button>
+          </div>
+        </div>
+      </div>
       <button id="help-btn" type="button" title="Aiuto: simboli e azioni">?</button>
       <button id="settings-btn" type="button" title="Impostazioni">⚙️</button>
       <button id="logout-btn" type="button">Esci</button>
@@ -88,11 +99,10 @@
             <li><span class="help-sym">🎖️</span> Progetto con codice</li>
             <li><span class="help-sym">⏰</span> Deadline superata (sul ramo: in una sotto-attività)</li>
             <li><span class="help-sym">⚠️</span> Deadline entro 7 giorni (Foglie)</li>
-            <li><span class="help-sym">📅</span> Data di esecuzione raggiunta</li>
             <li><span class="help-sym"><span class="missing-estimate-dot"></span></span> Manca il tempo stimato (progetto con codice)</li>
             <li><span class="help-sym">🤝</span> Delega o completamento in attesa di decisione</li>
             <li><span class="help-sym">🍌</span> Banana (lanciata o ricevuta)</li>
-            <li><span class="help-sym">🔔</span> Notifica da vedere: apri la Configurazione</li>
+            <li><span class="help-sym">🔔</span> Delega annullata dal committente: apri la Configurazione</li>
             <li><span class="help-sym">🔗</span> Dipendenze aperte (Foglie: clic per evidenziarle)</li>
           </ul>
         </section>
@@ -107,6 +117,7 @@
             <li><b>Clic destro</b> sulla riga col tuo nome → azioni su tutti i progetti</li>
             <li><b>Foglie</b>: clic sulle intestazioni per ordinare, 📅 Calendario per le date</li>
             <li><b>Banane</b>: delega veloce a un collega</li>
+            <li><b>Clic sul tuo nome</b> in alto a destra → notifiche (pallino rosso = da leggere)</li>
           </ul>
         </section>
       </div>

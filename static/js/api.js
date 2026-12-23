@@ -181,10 +181,6 @@ export function declineDelegation(id) {
   return postJson(`/tasks/${id}/decline-delegation`, "POST", {});
 }
 
-export function ackDelegationNotice(id) {
-  return postJson(`/tasks/${id}/ack-delegation-notice`, "POST", {});
-}
-
 export function confirmCompletion(id) {
   return postJson(`/tasks/${id}/confirm-completion`, "POST", {});
 }
@@ -193,10 +189,14 @@ export function rejectCompletion(id) {
   return postJson(`/tasks/${id}/reject-completion`, "POST", {});
 }
 
-export function ackEscalation(id) {
-  return postJson(`/tasks/${id}/ack-escalation`, "POST", {});
+export function fetchNotifications() {
+  return fetch("/notifications").then(handle);
 }
 
-export function resetAllNotifications() {
-  return postJson("/notifications/reset-all", "POST", {});
+export function markNotificationRead(id) {
+  return postJson(`/notifications/${id}/read`, "POST", {});
+}
+
+export function markNotificationsReadUpTo(id) {
+  return postJson("/notifications/read-all", "POST", { up_to_id: id });
 }

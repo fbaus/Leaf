@@ -6,6 +6,7 @@ conn = sqlite3.connect(DB_PATH)
 cursor = conn.cursor()
 
 cursor.executescript("""
+DROP TABLE IF EXISTS notifications;
 DROP TABLE IF EXISTS mcp_audit_log;
 DROP TABLE IF EXISTS notes;
 DROP TABLE IF EXISTS task_dependencies;
@@ -35,6 +36,7 @@ CREATE TABLE tasks (
   status          INTEGER CHECK (status IS NULL OR status BETWEEN 1 AND 10),
   label           TEXT CHECK (label IS NULL OR label IN ('APERTO', 'CHIUSO')),
   assegnato       TEXT CHECK (assegnato IS NULL OR length(assegnato) <= 20),
+  -- non più usata (avviso 📅 rimosso), tenuta per compatibilità con i DB esistenti
   escalation_seen INTEGER NOT NULL DEFAULT 0 CHECK (escalation_seen IN (0, 1)),
   focus           INTEGER NOT NULL DEFAULT 0 CHECK (focus IN (0,1)),
   urgent          INTEGER NOT NULL DEFAULT 0 CHECK (urgent IN (0,1)),
@@ -63,6 +65,7 @@ CREATE TABLE tasks (
   -- è diventato un'attività sua personale — azzerato quando l'esecutore lo legge
   cancel_notice_from INTEGER REFERENCES users(id),
   delegation_status TEXT CHECK (delegation_status IS NULL OR delegation_status IN ('in_attesa','accettata')),
+  -- non più scritta (sostituita dalla tabella notifications), tenuta per compatibilità
   delegation_notice TEXT CHECK (delegation_notice IS NULL OR delegation_notice IN ('posticipata','anticipata','accettata')),
   -- foglia delegata chiusa come COMPLETATO in attesa di conferma del committente (fase di
   -- "accettazione del completamento", analoga a delegation_status='in_attesa' per la delega
@@ -158,6 +161,24 @@ CREATE TABLE mcp_audit_log (
   created_at  TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
 CREATE INDEX idx_mcp_audit_log_user ON mcp_audit_log(user_id, created_at);
+
+-- centro notifiche: una riga per destinatario (user_id). task_title/project_title sono copie
+-- al momento dell'evento, così lo storico resta leggibile se il task cambia o sparisce.
+-- `type` senza CHECK: i valori ammessi sono in NOTIFICATION_MESSAGES (app.py), aggiungerne
+-- uno non deve richiedere una migrazione
+CREATE TABLE notifications (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id       INTEGER NOT NULL REFERENCES users(id),
+  sender_id     INTEGER NOT NULL REFERENCES users(id),
+  type          TEXT NOT NULL,
+  task_id       INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+  task_title    TEXT NOT NULL,
+  project_title TEXT NOT NULL,
+  is_read       INTEGER NOT NULL DEFAULT 0 CHECK (is_read IN (0,1)),
+  created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX idx_notifications_user ON notifications(user_id, id);
+CREATE INDEX idx_notifications_task ON notifications(task_id);
 """)
 
 conn.commit()

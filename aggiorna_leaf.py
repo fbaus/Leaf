@@ -45,7 +45,7 @@ client = app.test_client()
 for uid in user_ids:
     with client.session_transaction() as s:
         s["user_id"] = uid
-    for path in ("/me", "/tasks", "/workload"):
+    for path in ("/me", "/tasks", "/workload", "/notifications"):
         r = client.get(path)
         if r.status_code != 200:
             raise SystemExit(f"{path} per l'utente {uid}: HTTP {r.status_code}")

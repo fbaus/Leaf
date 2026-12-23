@@ -286,9 +286,6 @@ li {
    su questi stessi sfondi chiari: qui il colore va fissato esplicitamente, non a variabile */
 .tree-row.highlight,
 .leaves-table tr.highlight td,
-.tree-row.row-escalation,
-.tree-row.row-expired,
-.leaf-title-cell.row-expired,
 .tree-row.row-dep-highlight {
   color: #1a1a1a;
 }
@@ -296,15 +293,6 @@ li {
 .tree-row.highlight,
 .leaves-table tr.highlight td {
   background: #fff3b0;
-}
-
-.tree-row.row-escalation {
-  background: #FFFFD1;
-}
-
-.tree-row.row-expired,
-.leaf-title-cell.row-expired {
-  background: #FFAFCF;
 }
 
 .tree-row.row-dep-highlight {
@@ -1706,6 +1694,133 @@ td.leaf-title-cell:hover {
   display: none;
 }
 
+/* ---------- centro notifiche ---------- */
+
+#user-menu {
+  position: relative;
+}
+
+#user-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 8px;
+}
+
+#user-btn:hover,
+#user-btn[aria-expanded="true"] {
+  background: var(--color-bg-hover);
+}
+
+/* rosso fisso in entrambi i temi, come gli altri colori di stato */
+#user-unread-dot,
+.notification-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #d32f2f;
+  flex-shrink: 0;
+}
+
+#user-unread-dot.hidden {
+  display: none;
+}
+
+/* sopra al Calendario (50), sotto a Gantt (900) e modali */
+#notifications-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 500;
+  width: 560px;
+  max-width: calc(100vw - 40px);
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg-panel);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+#notifications-panel.hidden {
+  display: none;
+}
+
+#notifications-list {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.notification-row {
+  display: grid;
+  grid-template-columns: 8px 92px 100px 140px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--color-border-lighter);
+}
+
+.notification-row.unread .notification-message {
+  font-weight: bold;
+}
+
+.notification-dot-slot {
+  display: flex;
+}
+
+.notification-date {
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.notification-sender,
+.notification-project {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.notification-message {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--color-accent);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.notification-message:hover {
+  text-decoration: underline;
+}
+
+.notification-message.unavailable {
+  color: var(--color-text-faint);
+}
+
+.notifications-empty {
+  display: block;
+  padding: 16px 12px;
+  color: var(--color-text-muted);
+}
+
+#notifications-footer {
+  padding: 6px 12px;
+  border-top: 1px solid var(--color-border);
+  text-align: right;
+}
+
+#notifications-read-all {
+  font-size: 12px;
+  padding: 3px 8px;
+}
+
+#notifications-read-all:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* il <fieldset> che avvolge i campi editabili del modale: oltre a poter disabilitare in
    blocco tutti i controlli (committente in sola lettura su un nodo delegato non suo), è
    il grid principale del form — ogni figlio diretto è una "riga" (un .form-field a tutta
@@ -1922,31 +2037,6 @@ td.leaf-title-cell:hover {
 
 .delegation-badge {
   cursor: default;
-}
-
-/* evidenziazione temporanea del titolo del task delegato (sfondo, non colore del testo):
-   si spegne quando il committente apre la configurazione (vedi ackDelegationNotice in
-   modal.js), non al salvataggio */
-/* sfondi pastello fissi (vedi lo stesso motivo su .tree-row.highlight e simili, più sopra):
-   il colore del testo va fissato, non lasciato al tema */
-.delegation-notice-posticipata,
-.delegation-notice-anticipata,
-.delegation-notice-accettata {
-  color: #1a1a1a;
-  border-radius: 3px;
-  padding: 1px 5px;
-}
-
-.delegation-notice-posticipata {
-  background-color: #f3e5f5;
-}
-
-.delegation-notice-anticipata {
-  background-color: #e8f5e9;
-}
-
-.delegation-notice-accettata {
-  background-color: #e3f2fd;
 }
 
 /* "Dipendenze": etichetta e bottone "+" sulla stessa riga, agli estremi opposti */

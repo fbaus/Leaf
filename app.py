@@ -46,9 +46,18 @@ BRANCH_CLOSED_STATUSES = {STATUS_QUARANTENA, STATUS_INTERROTTO}
 
 DELEGATION_IN_ATTESA = "in_attesa"
 DELEGATION_ACCETTATA = "accettata"
-DELEGATION_NOTICE_POSTICIPATA = "posticipata"
-DELEGATION_NOTICE_ANTICIPATA = "anticipata"
-DELEGATION_NOTICE_ACCETTATA = "accettata"
+
+# centro notifiche (tabella notifications): tipo -> messaggio mostrato all'utente
+NOTIFICATION_MESSAGES = {
+    "delega_ricevuta": "Delega ricevuta",
+    "delega_accettata": "Delega accettata",
+    "delega_rifiutata": "Delega rifiutata",
+    "delega_interrotta": "Delega interrotta",
+    "deadline_posticipata": "Deadline posticipata",
+    "attivita_completata": "Attività completata",
+    "nota": "Nuovo messaggio",
+}
+NOTIFICATIONS_LIMIT = 500  # quante, dalla più recente, ne mostra la tendina
 
 # Vista "Carico di lavoro" (Fase 5): parametro medio unico per tutti gli utenti — non ancora
 # personalizzabile per esecutore, vedi CLAUDE.md/discussione di progetto per i piani futuri.
@@ -425,7 +434,7 @@ def enforce_open_task_rules(fields, execution_date, deadline, assegnato, depende
 
 
 def _compute_open_status_base(execution_date, deadline, assegnato, dep_statuses, today):
-    """Calcola (status, escalato) per un task APERTO. Nessuna ricorsione: dep_statuses
+    """Calcola lo status di un task APERTO. Nessuna ricorsione: dep_statuses
     sono valori già memorizzati (uno stato 'risolvente' è sempre 9/10, scritto a mano
     su un task CHIUSO, mai un valore da ricalcolare a sua volta).
 
@@ -442,46 +451,34 @@ def _compute_open_status_base(execution_date, deadline, assegnato, dep_statuses,
     effective_dp = has_deps and not deps_resolved
 
     if execution_date is None:
-        return (STATUS_DIPENDENTE if effective_dp else STATUS_IN_LISTA), False
+        return STATUS_DIPENDENTE if effective_dp else STATUS_IN_LISTA
 
     if assegnato:
-        return (STATUS_IN_RITARDO if today >= deadline else STATUS_DELEGATO), False
+        return STATUS_IN_RITARDO if today >= deadline else STATUS_DELEGATO
 
     if effective_dp:
         if today < execution_date:
-            return STATUS_PIANIFICATO, False
+            return STATUS_PIANIFICATO
         if today < deadline:
-            return STATUS_DIPENDENTE, False
-        return STATUS_BLOCCATO, False
+            return STATUS_DIPENDENTE
+        return STATUS_BLOCCATO
     # task semplice, senza assegnatario né dipendenze attive: appena raggiunta
-    # la data di esecuzione diventa ATTIVO ed è questa l'unica transizione
-    # segnalata con l'escalation (calendario + riga gialla)
+    # la data di esecuzione diventa ATTIVO
     if today < execution_date:
-        return STATUS_PIANIFICATO, False
-    return STATUS_ATTIVO, True
+        return STATUS_PIANIFICATO
+    return STATUS_ATTIVO
 
 
 def compute_open_status(execution_date, deadline, assegnato, dep_statuses, today, is_delegated_internally=False):
     """Wrapper su _compute_open_status_base: per un task delegato internamente (owner
     corrente = esecutore) la progressione di stato resta quella normale, ma una volta
     superata la deadline lo stato passa comunque a IN RITARDO — a differenza della delega
-    esterna (`assegnato`), che segue invece il binario DELEGATO/IN RITARDO invariato.
-
-    L'escalation (badge 📅 + riga gialla) non scatta mai per un task delegato, esattamente
-    come già non scatta per la delega esterna (il ramo `assegnato` di _compute_open_status_base
-    restituisce sempre escalated=False): senza questa esclusione, un task delegato
-    internamente che raggiunge la sua data di esecuzione veniva trattato come un task
-    "semplice" appena diventato ATTIVO — ma `assegnato` è sempre NULL per la delega interna,
-    quindi il ramo `if assegnato` della funzione base non lo intercetta mai da solo. Il badge
-    risultante restava perennemente acceso per il committente, che non ha alcun modo di
-    "salvare" il task (form in sola lettura) per spegnere escalation_seen come farebbe
-    normalmente il proprietario."""
-    status, escalated = _compute_open_status_base(execution_date, deadline, assegnato, dep_statuses, today)
+    esterna (`assegnato`), che segue invece il binario DELEGATO/IN RITARDO invariato."""
+    status = _compute_open_status_base(execution_date, deadline, assegnato, dep_statuses, today)
     if is_delegated_internally:
-        escalated = False
         if deadline is not None and today >= deadline and status != STATUS_IN_RITARDO:
             status = STATUS_IN_RITARDO
-    return status, escalated
+    return status
 
 
 def resolve_dependency_status(dep_id, tasks_by_id, children_by_parent, cache):
@@ -1040,6 +1037,65 @@ def after_child_removed(parent_id):
     recompute_rollup_dates(parent_id)
 
 
+def notification_project_title(task, recipient_id):
+    """Titolo del progetto radice a cui appartiene un task delegato, risalendo parent_id: per
+    una delega nata da un nodo del committente è il progetto del committente. Una banana
+    solitaria non ha un progetto del committente (il suo parent_id è la sistemazione privata
+    dell'esecutore, che il committente non vede): per lui vale il titolo della banana."""
+    if recipient_id == task["committente_user_id"] and not is_anchored_delegation(task):
+        return task["title"]
+    row = query_one(
+        """
+        WITH RECURSIVE up(id, parent_id, title) AS (
+            SELECT id, parent_id, title FROM tasks WHERE id = ?
+            UNION
+            SELECT t.id, t.parent_id, t.title FROM tasks t JOIN up ON t.id = up.parent_id
+        )
+        SELECT title FROM up WHERE parent_id IS NULL
+        """,
+        [task["id"]],
+    )
+    return row["title"] if row else task["title"]
+
+
+def notification_statements(task, recipient_id, sender_id, notification_type):
+    """Statement per registrare una notifica nella stessa transazione dell'azione che la
+    causa. `task` va passato con committente/esecutore della delega di cui si parla (prima
+    di un rifiuto, dopo una delega). Titolo e progetto sono copiati: lo storico resta
+    leggibile anche se il task cambia posto o viene eliminato. Mai notifiche a sé stessi."""
+    if recipient_id is None or recipient_id == sender_id:
+        return []
+    return [(
+        """
+        INSERT INTO notifications (user_id, sender_id, type, task_id, task_title, project_title)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (recipient_id, sender_id, notification_type, task["id"], task["title"],
+         notification_project_title(task, recipient_id)),
+    )]
+
+
+def deadline_postponed_statements(task, new_deadline):
+    """Avviso al committente se la deadline di un task delegato viene posticipata. Il mittente
+    è sempre l'esecutore, anche quando il rinvio risale da un sotto-task ridelegato a terzi.
+    Più rinvii di fila (es. trascinando una barra) aggiornano l'avviso non ancora letto
+    invece di accumularne uno per spostamento."""
+    if task["committente_user_id"] is None or not new_deadline or not task["deadline"]:
+        return []
+    if new_deadline <= task["deadline"]:
+        return []
+    return [
+        (
+            "DELETE FROM notifications WHERE user_id = ? AND task_id = ? "
+            "AND type = 'deadline_posticipata' AND is_read = 0",
+            (task["committente_user_id"], task["id"]),
+        ),
+        *notification_statements(
+            task, task["committente_user_id"], task["executor_user_id"], "deadline_posticipata"
+        ),
+    ]
+
+
 def recompute_rollup_dates(node_id):
     """Le date di un nodo con figli non si impostano più a mano: sono sempre il rollup
     automatico dei figli (la minima data di esecuzione, la massima deadline). Va richiamata
@@ -1064,24 +1120,15 @@ def recompute_rollup_dates(node_id):
         return  # nessun cambiamento: niente da propagare più in alto
 
     fields = {"execution_date": new_execution_date, "deadline": new_deadline}
-    # se questo nodo è la cima di una delega, un cambio di deadline dovuto al rollup dei
+    # se questo nodo è la cima di una delega, un rinvio della deadline dovuto al rollup dei
     # figli dell'esecutore deve avvisare il committente esattamente come un cambio diretto
-    # (vedi update_task) — altrimenti, una volta che il nodo delegato diventa un ramo, la
-    # deadline cambia sempre per questa via (mai più con una PUT diretta sul nodo stesso,
-    # che ora è bloccata perché ha figli) e la notifica non scatterebbe più
-    if (
-        node["committente_user_id"] is not None
-        and new_deadline != node["deadline"]
-        and new_deadline
-        and node["deadline"]
-    ):
-        if new_deadline > node["deadline"]:
-            fields["delegation_notice"] = DELEGATION_NOTICE_POSTICIPATA
-        elif new_deadline > date.today().isoformat():
-            fields["delegation_notice"] = DELEGATION_NOTICE_ANTICIPATA
-
+    # (vedi update_task): una volta che il nodo delegato diventa un ramo, la sua deadline
+    # cambia sempre e solo per questa via
     set_clause = ", ".join(f"{key} = ?" for key in fields)
-    execute_db(f"UPDATE tasks SET {set_clause} WHERE id = ?", (*fields.values(), node_id))
+    execute_transaction([
+        (f"UPDATE tasks SET {set_clause} WHERE id = ?", (*fields.values(), node_id)),
+        *deadline_postponed_statements(node, new_deadline),
+    ])
     for pid in rollup_parents(node):
         recompute_rollup_dates(pid)
 
@@ -1146,7 +1193,7 @@ def _owned_tasks_status_context():
                 if d in tasks_by_id else None
                 for d in deps_by_task.get(t["id"], [])
             ]
-            t["status"], _ = compute_open_status(
+            t["status"] = compute_open_status(
                 t["execution_date"], t["deadline"], t["assegnato"], dep_statuses, today,
                 is_delegated_internally=t["executor_user_id"] is not None,
             )
@@ -1335,7 +1382,6 @@ def get_tasks():
     for t in tasks:
         t["dependency_ids"] = deps_by_task.get(t["id"], [])
         t["external_dependencies"] = [hidden_deps[d] for d in t["dependency_ids"] if d in hidden_deps]
-        t["escalation"] = False
         t["execution_passed"] = False
         if t["label"] == "APERTO":
             t["execution_passed"] = bool(t["execution_date"] and t["execution_date"] < today)
@@ -1344,12 +1390,10 @@ def get_tasks():
                 if d in tasks_by_id else None  # non visibile: non risolta, vedi external_dependencies
                 for d in t["dependency_ids"]
             ]
-            computed_status, escalated = compute_open_status(
+            t["status"] = compute_open_status(
                 t["execution_date"], t["deadline"], t["assegnato"], dep_statuses, today,
                 is_delegated_internally=t["executor_user_id"] is not None,
             )
-            t["status"] = computed_status
-            t["escalation"] = escalated and not t["escalation_seen"]
 
             # il committente non deve vedere la progressione interna dell'esecutore (Pianificato/
             # Dipendente/Bloccato/Attivo sono "affari" dell'esecutore): per lui un task delegato
@@ -1426,17 +1470,13 @@ def get_tasks():
             parent["expired_descendant"] = True
             pid = parent["parent_id"]
 
-    # stessa propagazione verso l'alto, questa volta per la notifica di delega non ancora
-    # vista dal committente: senza risalire fino alla radice, una notifica su una foglia
-    # profonda resterebbe invisibile con l'albero collassato. Risale solo lungo gli antenati
-    # del committente stesso (tasks_by_id è già filtrato per lui), che sono sempre gli stessi
-    # a cui appartiene anche il nodo delegato (la delega non cambia mai il parent_id)
+    # stessa propagazione verso l'alto, questa volta per l'avviso "delega annullata dal
+    # committente" (cancel_notice_from) non ancora letto dall'ex esecutore: senza risalire
+    # fino alla radice resterebbe invisibile con l'albero collassato
     for t in tasks:
         t["notice_descendant"] = False
     for t in tasks:
-        has_committente_notice = t["committente_user_id"] == current_user_id() and t["delegation_notice"]
-        has_cancel_notice = t["owner_id"] == current_user_id() and t["cancel_notice_from"] is not None
-        if not has_committente_notice and not has_cancel_notice:
+        if t["owner_id"] != current_user_id() or t["cancel_notice_from"] is None:
             continue
         pid = t["parent_id"]
         while pid is not None:
@@ -1703,33 +1743,21 @@ def update_task(task_id):
     except ValueError as e:
         return {"error": str(e)}, 400
 
-    # il salvataggio dalla finestra di configurazione spegne il badge di escalation;
-    # se però le date che lo determinano cambiano davvero, si riarma (potrebbe
-    # ripresentarsi con un significato nuovo) invece di restare spento per sempre
     new_ex = fields.get("execution_date", task["execution_date"])
     new_dl = fields.get("deadline", task["deadline"])
-    if new_ex != task["execution_date"] or new_dl != task["deadline"]:
-        fields["escalation_seen"] = 0
-    else:
-        fields["escalation_seen"] = 1
-
-    # l'esecutore può sempre spostare la deadline di un task delegato: il committente deve
-    # accorgersene subito, quindi il titolo si colora finché non apre la configurazione.
-    # Eccezione: se l'anticipo porta la deadline a oggi o prima, niente notifica verde —
-    # il task è già (o sta per essere) IN RITARDO, e quella gestione segnala già la cosa
-    # da sola (stesso status per esecutore e committente) senza bisogno di un avviso in più
-    if task["committente_user_id"] is not None and new_dl != task["deadline"] and new_dl and task["deadline"]:
-        if new_dl > task["deadline"]:
-            fields["delegation_notice"] = DELEGATION_NOTICE_POSTICIPATA
-        elif new_dl > date.today().isoformat():
-            fields["delegation_notice"] = DELEGATION_NOTICE_ANTICIPATA
-
     statements = []
     if fields:
         set_clause = ", ".join(f"{key} = ?" for key in fields)
         statements.append((f"UPDATE tasks SET {set_clause} WHERE id = ?", (*fields.values(), task_id)))
     if dependency_ids is not None:
         statements.extend(replace_dependencies_statements(task_id, dependency_ids))
+
+    # avvisi al committente di un task delegato (centro notifiche)
+    statements.extend(deadline_postponed_statements(task, new_dl))
+    if fields.get("completion_pending") and not task["completion_pending"]:
+        statements.extend(notification_statements(
+            task, task["committente_user_id"], current_user_id(), "attivita_completata"
+        ))
 
     execute_transaction(statements)
 
@@ -2007,6 +2035,10 @@ def delegate_task(task_id):
                 """,
                 (executor["id"], current_user_id(), executor["id"], DELEGATION_IN_ATTESA, ticket_owner_id, task_id),
             ),
+            *notification_statements(
+                {**task, "committente_user_id": current_user_id(), "executor_user_id": executor["id"]},
+                executor["id"], current_user_id(), "delega_ricevuta",
+            ),
         ]
         execute_transaction(statements)
         return {"status": "ok"}
@@ -2028,10 +2060,10 @@ def accept_delegation(task_id):
     task = get_task(task_id)
     if task is None or task["executor_user_id"] != current_user_id() or task["delegation_status"] != DELEGATION_IN_ATTESA:
         return {"error": "Task non trovato"}, 404
-    execute_db(
-        "UPDATE tasks SET delegation_status = ?, delegation_notice = ? WHERE id = ?",
-        (DELEGATION_ACCETTATA, DELEGATION_NOTICE_ACCETTATA, task_id),
-    )
+    execute_transaction([
+        ("UPDATE tasks SET delegation_status = ? WHERE id = ?", (DELEGATION_ACCETTATA, task_id)),
+        *notification_statements(task, task["committente_user_id"], current_user_id(), "delega_accettata"),
+    ])
     return {"status": "ok"}
 
 
@@ -2049,13 +2081,13 @@ def accept_delegation_as_ticket(task_id):
     if task["ticket_owner_id"] is not None:
         return {"error": "È già una banana"}, 409
 
-    execute_db(
-        """
-        UPDATE tasks SET ticket_owner_id = ?, delegation_status = ?, delegation_notice = ?
-        WHERE id = ?
-        """,
-        (task["committente_user_id"], DELEGATION_ACCETTATA, DELEGATION_NOTICE_ACCETTATA, task_id),
-    )
+    execute_transaction([
+        (
+            "UPDATE tasks SET ticket_owner_id = ?, delegation_status = ? WHERE id = ?",
+            (task["committente_user_id"], DELEGATION_ACCETTATA, task_id),
+        ),
+        *notification_statements(task, task["committente_user_id"], current_user_id(), "delega_accettata"),
+    ])
     return {"status": "ok"}
 
 
@@ -2073,15 +2105,21 @@ def decline_delegation(task_id):
         return {
             "error": "Non è possibile restituire un task delegato che ha già una propria discendenza"
         }, 409
-    execute_db(
-        """
-        UPDATE tasks SET
-            owner_id = ?, committente_user_id = NULL, executor_user_id = NULL,
-            delegation_status = NULL, delegation_notice = NULL, executor_parent_id = NULL
-        WHERE id = ?
-        """,
-        (task["committente_user_id"], task_id),
+    notification_type = (
+        "delega_rifiutata" if task["delegation_status"] == DELEGATION_IN_ATTESA else "delega_interrotta"
     )
+    execute_transaction([
+        (
+            """
+            UPDATE tasks SET
+                owner_id = ?, committente_user_id = NULL, executor_user_id = NULL,
+                delegation_status = NULL, delegation_notice = NULL, executor_parent_id = NULL
+            WHERE id = ?
+            """,
+            (task["committente_user_id"], task_id),
+        ),
+        *notification_statements(task, task["committente_user_id"], current_user_id(), notification_type),
+    ])
     # una banana agganciata che l'esecutore aveva sistemato nel proprio albero ne esce
     after_child_removed(task["executor_parent_id"])
     return {"status": "ok"}
@@ -2201,15 +2239,6 @@ def ack_cancel_notice(task_id):
     return {"status": "ok"}
 
 
-@app.route("/tasks/<int:task_id>/ack-delegation-notice", methods=["POST"])
-def ack_delegation_notice(task_id):
-    task = require_visible_task(task_id)
-    if task is None or task["committente_user_id"] != current_user_id():
-        return {"error": "Task non trovato"}, 404
-    execute_db("UPDATE tasks SET delegation_notice = NULL WHERE id = ?", (task_id,))
-    return {"status": "ok"}
-
-
 @app.route("/tasks/<int:task_id>/confirm-completion", methods=["POST"])
 def confirm_completion(task_id):
     """Il committente conferma che il completamento segnato dall'esecutore è conforme:
@@ -2237,27 +2266,57 @@ def reject_completion(task_id):
     return {"status": "ok"}
 
 
-@app.route("/tasks/<int:task_id>/ack-escalation", methods=["POST"])
-def ack_escalation(task_id):
-    """Spegne il badge/riga gialla di escalation alla semplice apertura della
-    configurazione, come le altre notifiche temporanee — non serve più salvare. Se le date
-    cambiano davvero e si salva, update_task la riarma comunque (escalation_seen torna a 0)."""
-    task = require_owned_task(task_id)
-    if task is None:
-        return {"error": "Task non trovato"}, 404
-    execute_db("UPDATE tasks SET escalation_seen = 1 WHERE id = ?", (task_id,))
+# ---------------------------------------------------------------------------
+# Centro notifiche (tendina sotto il nome utente, vedi static/js/notifications.js). Le
+# notifiche nascono dentro le route delle azioni, con notification_statements(); qui si
+# leggono e si segnano come lette. Ognuno vede solo le proprie.
+# ---------------------------------------------------------------------------
+
+@app.route("/notifications", methods=["GET"])
+def get_notifications():
+    user_id = current_user_id()
+    items = query_db(
+        """
+        SELECT n.id, n.type, n.task_id, n.task_title, n.project_title, n.is_read, n.created_at,
+               u.username AS sender_username,
+               -- il task può non esistere più, o non essere più visibile (es. delega ritirata)
+               t.id IS NOT NULL AS task_available
+        FROM notifications n
+        JOIN users u ON u.id = n.sender_id
+        LEFT JOIN tasks t ON t.id = n.task_id AND (t.owner_id = n.user_id OR t.committente_user_id = n.user_id)
+        WHERE n.user_id = ?
+        ORDER BY n.id DESC
+        LIMIT ?
+        """,
+        [user_id, NOTIFICATIONS_LIMIT],
+    )
+    for item in items:
+        item["message"] = NOTIFICATION_MESSAGES.get(item["type"], item["type"])
+    unread = query_one(
+        "SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND is_read = 0", [user_id]
+    )["n"]
+    return jsonify({"unread": unread, "items": items})
+
+
+@app.route("/notifications/<int:notification_id>/read", methods=["POST"])
+def read_notification(notification_id):
+    execute_db(
+        "UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?",
+        (notification_id, current_user_id()),
+    )
     return {"status": "ok"}
 
 
-# azzera in un colpo solo tutte le notifiche temporanee dell'utente corrente (stesso effetto
-# di aprire, uno per uno, ogni nodo con un'escalation o una notifica di delega ancora accesa)
-# — voce del menu tasto destro sul nodo "utente" fittizio in Albero, vedi render_tree.js
-@app.route("/notifications/reset-all", methods=["POST"])
-def reset_all_notifications():
-    user_id = current_user_id()
-    execute_db("UPDATE tasks SET escalation_seen = 1 WHERE owner_id = ?", (user_id,))
-    execute_db("UPDATE tasks SET cancel_notice_from = NULL WHERE owner_id = ?", (user_id,))
-    execute_db("UPDATE tasks SET delegation_notice = NULL WHERE committente_user_id = ?", (user_id,))
+@app.route("/notifications/read-all", methods=["POST"])
+def read_all_notifications():
+    """Segna come lette tutte le notifiche fino a up_to_id, la più recente che l'utente ha
+    davanti: una arrivata nel frattempo, che non ha ancora visto, resta da leggere."""
+    up_to_id = (request.get_json() or {}).get("up_to_id")
+    if not isinstance(up_to_id, int):
+        return {"error": "up_to_id mancante"}, 400
+    execute_db(
+        "UPDATE notifications SET is_read = 1 WHERE user_id = ? AND id <= ?", (current_user_id(), up_to_id)
+    )
     return {"status": "ok"}
 
 
@@ -2303,7 +2362,7 @@ def get_workload():
                 if d in tasks_by_id else None
                 for d in deps_by_task.get(t["id"], [])
             ]
-            t["status"], _ = compute_open_status(
+            t["status"] = compute_open_status(
                 t["execution_date"], t["deadline"], t["assegnato"], dep_statuses, today,
                 is_delegated_internally=t["executor_user_id"] is not None,
             )
@@ -2408,14 +2467,19 @@ def add_note(task_id):
     if not text or not text.strip():
         return {"error": "Nota vuota"}, 400
 
-    if require_visible_task(task_id) is None:
+    task = require_visible_task(task_id)
+    if task is None:
         return {"error": "Task non trovato"}, 404
 
     # il nome utente accanto alla data serve a distinguere chi ha scritto cosa quando più
     # persone (committente/esecutore di un task delegato) leggono e scrivono le stesse note
     stamped_text = f"[{datetime.now().strftime('%d/%m/%Y %H:%M:%S')} {current_username()}] {text.strip()}"
 
-    execute_db(
+    # su un task delegato l'altra parte (committente o esecutore) viene avvisata
+    recipient_id = (
+        task["executor_user_id"] if task["committente_user_id"] == current_user_id() else task["committente_user_id"]
+    )
+    execute_transaction([(
         """
         INSERT INTO notes (task_id, note_date, text)
         VALUES (?, date('now', 'localtime'), ?)
@@ -2425,7 +2489,7 @@ def add_note(task_id):
             updated_at = datetime('now', 'localtime')
         """,
         (task_id, stamped_text),
-    )
+    ), *notification_statements(task, recipient_id, current_user_id(), "nota")])
 
     return {"status": "ok"}, 201
 

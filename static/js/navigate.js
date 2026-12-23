@@ -1,4 +1,4 @@
-import { state, rerender } from "./state.js";
+import { state, rerender, USER_ROOT_KEY } from "./state.js";
 import { fetchAncestors } from "./api.js";
 
 // una banana solitaria non ha un posto nell'Albero di chi l'ha lanciata: si apre la vista
@@ -14,6 +14,7 @@ export function jumpToTicket(nodeId) {
 export async function jumpToTree(nodeId) {
   const ancestorIds = await fetchAncestors(nodeId);
   ancestorIds.forEach((id) => state.expandedIds.add(id));
+  state.expandedIds.add(USER_ROOT_KEY);
   state.currentView = "albero";
   state.scrollToNodeId = nodeId;
   rerender();

@@ -12,6 +12,7 @@ import { initLogin, showLoginOverlay } from "./login.js";
 import { initSettings } from "./settings.js";
 import { initHelp } from "./help.js";
 import { initAutoRefresh } from "./auto_refresh.js";
+import { initNotifications, refreshNotifications, closeNotificationsOnViewChange } from "./notifications.js";
 
 const mainPanel = document.getElementById("main-panel");
 const sidePanel = document.getElementById("side-panel");
@@ -30,6 +31,7 @@ function updateUserInfo() {
 
 function render() {
   document.body.dataset.view = state.currentView;
+  closeNotificationsOnViewChange();
   document.querySelectorAll(".view-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.view === state.currentView);
   });
@@ -137,18 +139,21 @@ document.addEventListener("DOMContentLoaded", async () => {
   initSettings();
   initHelp();
   initAutoRefresh();
+  initNotifications();
 
   // gate di sessione: se /me risponde 401 (nessuna sessione valida) si mostra il login
   // invece di procedere con reload() — è la primissima chiamata di rete che l'app fa
   initLogin(async (user) => {
     state.currentUser = user;
     updateUserInfo();
+    refreshNotifications();
     await reload();
   });
 
   try {
     state.currentUser = await fetchMe();
     updateUserInfo();
+    refreshNotifications();
     await reload();
   } catch (e) {
     showLoginOverlay();

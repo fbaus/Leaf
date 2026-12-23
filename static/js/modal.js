@@ -1,7 +1,7 @@
 import {
   createTask, updateTask, setFocus, recomputeRollup,
   fetchUsers, delegateTask, acceptDelegation, acceptDelegationAsTicket, declineDelegation,
-  cancelDelegation, withdrawDelegation, ackCancelNotice, removeDependency, addDependency, ackDelegationNotice, ackEscalation, confirmCompletion, rejectCompletion,
+  cancelDelegation, withdrawDelegation, ackCancelNotice, removeDependency, addDependency, confirmCompletion, rejectCompletion,
 } from "./api.js";
 import {
   STATUS_META, CLOSED_STATUSES, BRANCH_CLOSED_STATUSES, isLeaf, buildTree,
@@ -10,6 +10,7 @@ import {
 import { state, reload } from "./state.js";
 import { renderChecklist } from "./checklist.js";
 import { showConfirmDialog } from "./confirm_dialog.js";
+import { closeNotifications } from "./notifications.js";
 
 const overlay = document.getElementById("modal-overlay");
 const form = document.getElementById("node-form");
@@ -780,6 +781,7 @@ export function initModal(onSaved) {
 }
 
 export function openCreateModal(parentId) {
+  closeNotifications();
   mode = "create";
   creatingParentId = parentId;
   editingId = null;
@@ -825,6 +827,7 @@ export function openCreateModal(parentId) {
 // passa (la voce "Lancia una banana qui" è stata sostituita da "Delega come banana" su una
 // foglia esistente), ma il backend la supporta ancora
 export function openCreateTicketModal(parentId = null) {
+  closeNotifications();
   mode = "create-ticket";
   creatingParentId = parentId;
   editingId = null;
@@ -986,6 +989,7 @@ function updateChecklistVisibility(node, isOwner = true) {
 }
 
 export async function openEditModal(node) {
+  closeNotifications();
   mode = "edit";
   editingId = node.id;
   const isOwner = node.owner_id === state.currentUser?.id;
@@ -1007,37 +1011,13 @@ export async function openEditModal(node) {
     }
   }
 
-  // il committente apre la configurazione: è il trigger che spegne la notifica temporanea
-  // di cambio deadline/accettazione (non il salvataggio, che per lui non esiste)
-  if (!isOwner && fresh.delegation_notice) {
-    try {
-      await ackDelegationNotice(fresh.id);
-      await reload();
-      fresh = state.tasks.find((t) => t.id === fresh.id) || fresh;
-    } catch (err) {
-      // silenzioso: non deve impedire l'apertura in sola lettura
-    }
-  }
-
-  // avviso di annullamento per l'esecutore: si spegne all'apertura come le altre notifiche,
+  // avviso di annullamento per l'esecutore: si spegne all'apertura,
   // ma il testo resta visibile in questa apertura (copiato prima del reload)
   let cancelNoticeUsername = null;
   if (isOwner && fresh.cancel_notice_username) {
     cancelNoticeUsername = fresh.cancel_notice_username;
     try {
       await ackCancelNotice(fresh.id);
-      await reload();
-      fresh = state.tasks.find((t) => t.id === fresh.id) || fresh;
-    } catch (err) {
-      // silenzioso: non deve impedire l'apertura del modale
-    }
-  }
-
-  // stesso principio per l'escalation (badge 📅 + riga gialla): si spegne alla semplice
-  // apertura della configurazione, come le altre notifiche temporanee, non serve più salvare
-  if (isOwner && fresh.escalation) {
-    try {
-      await ackEscalation(fresh.id);
       await reload();
       fresh = state.tasks.find((t) => t.id === fresh.id) || fresh;
     } catch (err) {

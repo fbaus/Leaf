@@ -279,7 +279,6 @@ function renderTable(mainPanel, tasksById) {
 
     const tdTitle = document.createElement("td");
     tdTitle.className = "leaf-title-cell";
-    tdTitle.classList.toggle("row-expired", !!node.expired);
 
     // wrapper interno (non la cella stessa: display:flex su un <td> ne altera il
     // comportamento come table-cell e disallinea il bordo inferiore di riga rispetto alle
@@ -290,11 +289,6 @@ function renderTable(mainPanel, tasksById) {
 
     const titleText = document.createElement("span");
     titleText.className = "leaf-title-text";
-    // stesso principio della vista Albero: il colore è un avviso per il committente, non per
-    // l'esecutore che ha appena causato il cambiamento
-    if (node.delegation_notice && node.committente_user_id === state.currentUser?.id) {
-      titleText.classList.add(`delegation-notice-${node.delegation_notice}`);
-    }
     titleText.textContent = node.title;
     if (isSolitaryTicketOfMine(node, state.currentUser?.id, tasksById)) {
       titleText.title = "Vai nella vista Banane";

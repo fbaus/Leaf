@@ -11,7 +11,7 @@ import {
   isTicketOfMine,
   STATUS_IN_LISTA,
 } from "./utils.js";
-import { deleteTask, setFocus, moveTask, resetAllNotifications } from "./api.js";
+import { deleteTask, setFocus, moveTask } from "./api.js";
 import { openCreateModal, openEditModal } from "./modal.js";
 import { showContextMenu } from "./context_menu.js";
 import { showConfirmDialog } from "./confirm_dialog.js";
@@ -243,9 +243,6 @@ function renderNode(node, searchText, tasksById) {
   const row = document.createElement("div");
   row.className = "tree-row";
   if (state.scrollToNodeId === node.id) row.classList.add("highlight");
-  // il rosso (scaduto) prevale sul giallo (escalation) se coincidono
-  if (node.expired) row.classList.add("row-expired");
-  else if (node.escalation) row.classList.add("row-escalation");
   if (state.highlightedDepsIds.has(node.id)) row.classList.add("row-dep-highlight");
   // chi può "prendere" il nodo per spostarlo, mirror di require_movable_task in app.py: un
   // superuser può sempre prenderlo (bypassa tutto il resto, serve a poter fondere due
@@ -304,11 +301,6 @@ function renderNode(node, searchText, tasksById) {
 
   const title = document.createElement("span");
   title.className = "node-title";
-  // il colore temporaneo è un avviso per il COMMITTENTE (è lui che deve accorgersi del
-  // cambiamento fatto dall'esecutore): l'esecutore stesso, che l'ha appena causato, non lo vede
-  if (node.delegation_notice && node.committente_user_id === state.currentUser?.id) {
-    title.classList.add(`delegation-notice-${node.delegation_notice}`);
-  }
   title.title = "Clic: leggi le note. Doppio clic: Configurazione. Clic destro: azioni sul nodo.";
   if (state.selectedNoteNodeId === node.id) title.classList.add("selected-node");
   title.textContent = node.title;
@@ -374,7 +366,6 @@ function renderNode(node, searchText, tasksById) {
   }
 
   if (node.expired) row.appendChild(makeBadge("⏰", "Deadline superata"));
-  else if (node.escalation) row.appendChild(makeBadge("📅", "Data di esecuzione raggiunta: era delegato"));
   // un ramo non è mai "expired" di suo (vedi expired_descendant in app.py): il badge segnala
   // solo la presenza, in profondità, di una foglia scaduta senza dover espandere il ramo
   else if (node.expired_descendant) row.appendChild(makeBadge("⏰", "Contiene una sotto-attività con deadline superata"));
@@ -382,8 +373,7 @@ function renderNode(node, searchText, tasksById) {
   // 🤝 è mirato alle due fasi di attesa-decisione (accettazione della delega, conferma del
   // completamento), non un indicatore permanente "questo task è delegato": durante il
   // normale lavoro già accettato (delegation_status === 'accettata' e nessun completamento
-  // in attesa) non compare. Non è temporaneo (a differenza di escalation/delegation_notice):
-  // resta acceso finché non arriva davvero una decisione (accetta/rifiuta,
+  // in attesa) non compare. Resta acceso finché non arriva davvero una decisione (accetta/rifiuta,
   // conferma/rifiuta completamento), mai spento dalla sola apertura della configurazione
   if (node.executor_user_id != null && (node.delegation_status === "in_attesa" || node.completion_pending)) {
     const tooltip = node.completion_pending
@@ -400,10 +390,9 @@ function renderNode(node, searchText, tasksById) {
   }
 
   // stessa idea di expired_descendant: un ramo collassato deve comunque segnalare che, in
-  // profondità, un task delegato ha una notifica (cambio deadline o accettazione) ancora da
-  // vedere — altrimenti resterebbe invisibile finché non si espande tutto il sottoalbero
+  // profondità, c'è una delega annullata dal committente ancora da vedere
   if (node.notice_descendant) {
-    row.appendChild(makeBadge("🔔", "Contiene un task delegato con una notifica non ancora vista", null, "delegation-badge"));
+    row.appendChild(makeBadge("🔔", "Contiene un'attività la cui delega è stata annullata", null, "delegation-badge"));
   }
 
   row.addEventListener("contextmenu", (e) => {
@@ -464,27 +453,14 @@ function renderSearchBox(container) {
 function userRootContextMenuItems() {
   return [
     { label: "Vista Gantt (tutti i progetti)", onClick: () => openGanttViewForAllProjects() },
-    {
-      label: "Resetta tutte le notifiche",
-      onClick: async () => {
-        try {
-          await resetAllNotifications();
-          await reload();
-        } catch (err) {
-          alert(err.message);
-        }
-      },
-    },
   ];
 }
 
 // nodo "utente" fittizio (solo grafico, non un vero task) in cima all'albero: racchiude
 // tutti i progetti radice, si espande/collassa come un nodo normale (persistito con
 // USER_ROOT_KEY in state.expandedIds, incluso da "Espandi tutto" — vedi main.js). Il tasto
-// destro apre "Vista Gantt" di tutti i progetti insieme e "Resetta tutte le notifiche"
-// (escalation ed avvisi di delega ancora accesi, come aprire uno per uno ogni nodo
-// interessato); è il punto naturale dove aggiungere in futuro altre azioni a livello di
-// account.
+// destro apre "Vista Gantt" di tutti i progetti insieme; è il punto naturale dove aggiungere
+// in futuro altre azioni a livello di account.
 function renderUserRootRow(tree, childrenUl) {
   const li = document.createElement("li");
 

@@ -14,6 +14,7 @@ import { recomputeRollup, fetchCaricoLeaves, moveTask } from "./api.js";
 import { setDependencyHighlight } from "./deps_highlight.js";
 import { jumpToTree } from "./navigate.js";
 import { showContextMenu } from "./context_menu.js";
+import { closeNotifications } from "./notifications.js";
 import { buildLeafSeries, computeMaxY, buildChartSvg, buildAxisLabels } from "./render_workload_chart.js";
 import {
   GRANULARITIES,
@@ -115,6 +116,7 @@ let summaryLeaves = [];
 // "auto-guarigione" contro eventuali derive (es. dati storici precedenti al rollup),
 // non solo l'aggiornamento incrementale già garantito a ogni singola modifica
 export async function openGanttView(node) {
+  closeNotifications();
   // "settimana" è la key interna del bottone mostrato come "Mese" (le etichette sono
   // scalate di un gradino rispetto alle key storiche, vedi GRANULARITIES in timeline.js)
   granularity = "settimana";
@@ -139,6 +141,7 @@ export async function openGanttView(node) {
 // ALL_PROJECTS_ROOT invece di un vero nodo — buildVisibleRows/collectExpandableIds la
 // traducono in `null`, che su state.tasks seleziona naturalmente tutti i progetti radice
 export async function openGanttViewForAllProjects() {
+  closeNotifications();
   granularity = "settimana";
   hasScrolledToToday = false;
   activeDepsSelection = null;
