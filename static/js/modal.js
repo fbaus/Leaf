@@ -200,7 +200,15 @@ function dependencyRemoveButton(id) {
 // Validazione / visibilità campi per LABEL=APERTO (regole 1-5)
 // ---------------------------------------------------------------------------
 
+// il calendarietto della Deadline si apre sul mese di EX (se futura) e non fa scegliere giorni
+// precedenti: con `min` il browser parte dal primo mese ammesso invece che da oggi. Solo su
+// una foglia aperta: altrove un valore fuori da `min` bloccherebbe il Salva
+function syncDeadlineMin() {
+  fieldDeadline.min = editingIsLeaf && fieldLabel.value === "APERTO" ? fieldExecutionDate.value : "";
+}
+
 function applyOpenTaskRules() {
+  syncDeadlineMin();
   const dl = fieldDeadline.value;
   const ex = fieldExecutionDate.value;
 
@@ -253,6 +261,7 @@ fieldFocus.addEventListener("change", async () => {
 });
 
 function updateLabelVisibility(node) {
+  syncDeadlineMin();
   const label = fieldLabel.value;
   const openMode = label === "APERTO";
 
