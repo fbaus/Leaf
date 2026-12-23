@@ -6,8 +6,8 @@ import {
   STATUS_META,
   makeBadge,
   escapeHtml,
-  byId,
-  rootProjectCode,
+  projectCodeBadge,
+  codeSuffix,
   isTicketOfMine,
   STATUS_IN_LISTA,
 } from "./utils.js";
@@ -17,6 +17,7 @@ import { showContextMenu } from "./context_menu.js";
 import { showConfirmDialog } from "./confirm_dialog.js";
 import { openGanttView, openGanttViewForAllProjects } from "./render_gantt.js";
 import { selectNode, openChat } from "./navigate.js";
+import { startCodeDrag, endCodeDrag, codeAllowsDrop } from "./code_drop.js";
 
 function subtreeMatches(node, searchText) {
   if (matchesSearch(node, searchText)) return true;
@@ -81,10 +82,12 @@ function attachDragSource(row, node) {
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", String(node.id));
     row.classList.add("dragging");
+    startCodeDrag([node.id, ...draggedDescendantIds]);
   });
 
   row.addEventListener("dragend", () => {
     row.classList.remove("dragging");
+    endCodeDrag();
     draggedNode = null;
     draggedDescendantIds = new Set();
   });
@@ -94,6 +97,7 @@ function attachDropTarget(row, node) {
   row.addEventListener("dragover", (e) => {
     if (draggedNode === null) return;
     if (draggedNode.id === node.id || draggedDescendantIds.has(node.id)) return;
+    if (!codeAllowsDrop(node)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     row.classList.add("drop-target");
@@ -224,7 +228,7 @@ function nodeContextMenuItems(node, hasChildren, isOwner) {
 // progetto con codice, priva di tempo stimato — lo stesso incentivo già dato dal rollup
 // "tutto o niente" (vedi compute_estimated_days_rollup), qui reso visibile subito sulla
 // foglia stessa invece che solo come "—" più in alto nell'albero
-function missingEstimateOnCodedProject(node, tasksById) {
+function missingEstimateOnCodedProject(node) {
   return (
     isLeaf(node)
     && node.label === "APERTO"
@@ -232,17 +236,18 @@ function missingEstimateOnCodedProject(node, tasksById) {
     && !node.assegnato
     && node.executor_user_id == null
     && node.estimated_days == null
-    && rootProjectCode(node, tasksById) != null
+    && node.effective_project_code != null
   );
 }
 
-function renderNode(node, searchText, tasksById) {
+function renderNode(node, searchText) {
   const isOwner = node.owner_id === state.currentUser?.id;
   const li = document.createElement("li");
   li.dataset.nodeId = node.id;
 
   const row = document.createElement("div");
   row.className = "tree-row";
+  row.dataset.dropNodeId = node.id;
   if (state.scrollToNodeId === node.id) row.classList.add("highlight");
   if (state.highlightedDepsIds.has(node.id)) row.classList.add("row-dep-highlight");
   // chi può "prendere" il nodo per spostarlo, mirror di require_movable_task in app.py: un
@@ -310,12 +315,9 @@ function renderNode(node, searchText, tasksById) {
     rerender();
   };
 
-  // solo i nodi radice possono avere un codice progetto (mai i discendenti, vedi CHECK in
-  // init_db.py): un colpo d'occhio in più per distinguere un progetto "ufficiale" senza
-  // dover aprire la Configurazione o passare dal filtro Con codice/Senza codice di Foglie
-  if (node.parent_id === null && node.project_code) {
-    row.appendChild(makeBadge("🎖️", `Codice progetto: ${node.project_code}`));
-  }
+  // ⭐ progetto con codice, 🎖️ delega ufficiale ricevuta da un progetto con codice
+  const codeBadge = projectCodeBadge(node, state.currentUser?.id);
+  if (codeBadge) row.appendChild(codeBadge);
 
   // 🍌 distingue una banana (arrivata dal canale di delega "ticket", senza una vera casa
   // nell'albero di chi l'ha creata) da un progetto vero e da una delega interna nata da una
@@ -328,7 +330,7 @@ function renderNode(node, searchText, tasksById) {
       : node.ticket_owner_id === state.currentUser?.id
         ? "Banana lanciata (non assegnata)"
         : "Banana ricevuta da un collega";
-    row.appendChild(makeBadge("🍌", tooltip, null, "delegation-badge"));
+    row.appendChild(makeBadge("🍌", tooltip + codeSuffix(node), null, "delegation-badge"));
   }
 
   row.appendChild(title);
@@ -351,7 +353,7 @@ function renderNode(node, searchText, tasksById) {
     row.appendChild(makeBadge("👤 " + node.owner_username, `Owner: ${node.owner_username}`));
   }
 
-  if (missingEstimateOnCodedProject(node, tasksById)) {
+  if (missingEstimateOnCodedProject(node)) {
     const dot = document.createElement("span");
     dot.className = "missing-estimate-dot";
     dot.title = "Foglia aperta di un progetto con codice, senza tempo stimato";
@@ -392,7 +394,7 @@ function renderNode(node, searchText, tasksById) {
   if (childrenUl) {
     node.children
       .filter((c) => !searchText || subtreeMatches(c, searchText))
-      .forEach((c) => childrenUl.appendChild(renderNode(c, searchText, tasksById)));
+      .forEach((c) => childrenUl.appendChild(renderNode(c, searchText)));
     li.appendChild(childrenUl);
   }
 
@@ -521,7 +523,6 @@ export function renderTree(container) {
   renderSearchBox(container);
 
   const searchText = state.searchText.trim();
-  const tasksById = byId(state.tasks);
   // i ticket (foglie di cui l'utente è committente ma senza un genitore suo visibile) non
   // sono un suo progetto: vanno esclusi dall'Albero e vivono solo nella vista Ticket, vedi
   // isTicketOfMine in utils.js
@@ -545,7 +546,7 @@ export function renderTree(container) {
   childrenUl.className = "tree-children";
   tree
     .filter((n) => !searchText || subtreeMatches(n, searchText))
-    .forEach((n) => childrenUl.appendChild(renderNode(n, searchText, tasksById)));
+    .forEach((n) => childrenUl.appendChild(renderNode(n, searchText)));
 
   const ul = document.createElement("ul");
   ul.className = "tree-root";

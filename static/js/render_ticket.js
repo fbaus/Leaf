@@ -154,7 +154,7 @@ function renderTable(mainPanel, tickets) {
     tr.appendChild(tdEstimated);
 
     const tdProjectCode = document.createElement("td");
-    tdProjectCode.textContent = node.ticket_project_code || "—";
+    tdProjectCode.textContent = node.effective_project_code || "—";
     tr.appendChild(tdProjectCode);
 
     tbody.appendChild(tr);

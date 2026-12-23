@@ -6,7 +6,8 @@ import {
   isSolitaryTicketOfMine,
   byId,
   rootTitle,
-  rootProjectCode,
+  projectCodeBadge,
+  codeSuffix,
   STATUS_META,
   STATUS_GROUPS,
   matchesStatusGroup,
@@ -36,7 +37,9 @@ import { showContextMenu } from "./context_menu.js";
 function getRootNodes(tasks) {
   const tasksById = byId(tasks);
   return tasks.filter(
-    (t) => t.parent_id === null && !isSolitaryTicketOfMine(t, state.currentUser?.id, tasksById)
+    // una delega ricevuta ha per genitore un nodo del committente, che qui non è visibile:
+    // per l'esecutore è una radice come le altre
+    (t) => (t.parent_id === null || !tasksById[t.parent_id]) && !isSolitaryTicketOfMine(t, state.currentUser?.id, tasksById)
   );
 }
 
@@ -302,7 +305,12 @@ function renderTable(mainPanel, tasksById) {
     // nata da una foglia già del committente — stessa condizione di render_tree.js. A sinistra
     // del titolo, non a destra come gli altri badge di questa riga.
     if (node.ticket_owner_id != null) {
-      titleRow.appendChild(makeBadge("🍌", "Banana ricevuta da un collega", null, "delegation-badge"));
+      titleRow.appendChild(makeBadge("🍌", "Banana ricevuta da un collega" + codeSuffix(node), null, "delegation-badge"));
+    }
+    // qui serve solo 🎖️: ⭐ sta sulla radice del progetto, nell'Albero
+    if (node.executor_user_id === state.currentUser?.id) {
+      const codeBadge = projectCodeBadge(node, state.currentUser?.id);
+      if (codeBadge) titleRow.appendChild(codeBadge);
     }
     titleRow.appendChild(titleText);
 
@@ -312,7 +320,7 @@ function renderTable(mainPanel, tasksById) {
     if (
       node.label === "APERTO" && node.status !== STATUS_IN_LISTA
       && !node.assegnato && node.executor_user_id == null
-      && node.estimated_days == null && rootProjectCode(node, tasksById) != null
+      && node.estimated_days == null && node.effective_project_code != null
     ) {
       const dot = document.createElement("span");
       dot.className = "missing-estimate-dot";
@@ -477,7 +485,7 @@ function renderChecklist(sidePanel) {
   withCodeBtn.textContent = "Con codice";
   withCodeBtn.onclick = () => {
     state.leafFilters.rootIds = new Set(
-      getRootNodes(state.tasks).filter((r) => r.project_code != null).map((r) => r.id)
+      getRootNodes(state.tasks).filter((r) => r.effective_project_code != null).map((r) => r.id)
     );
     state.leafFilters.frozenOrder = null;
     rerender();
@@ -486,7 +494,7 @@ function renderChecklist(sidePanel) {
   withoutCodeBtn.textContent = "Senza codice";
   withoutCodeBtn.onclick = () => {
     state.leafFilters.rootIds = new Set(
-      getRootNodes(state.tasks).filter((r) => r.project_code == null).map((r) => r.id)
+      getRootNodes(state.tasks).filter((r) => r.effective_project_code == null).map((r) => r.id)
     );
     state.leafFilters.frozenOrder = null;
     rerender();

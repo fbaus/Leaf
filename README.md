@@ -122,7 +122,14 @@ Ogni foglia può avere un tempo stimato (giorni + ore, convertiti internamente i
 
 ### Codice progetto
 
-Solo su un nodo radice, e solo per gli utenti autorizzati (vedi `grant-project-code` più sotto), è possibile assegnare un codice progetto nel formato `NNN-20AA` — unico in tutta l'applicazione, anche fra utenti diversi. Un nodo radice con codice progetto è riconoscibile a colpo d'occhio in Vista Albero dal simbolo 🎖️ accanto al titolo; in Vista Foglie i progetti si possono anche filtrare per "Con codice"/"Senza codice".
+Solo su un nodo radice, e solo per gli utenti autorizzati (vedi `grant-project-code` più sotto), è possibile assegnare un codice progetto nel formato `NNN-20AA` — unico in tutta l'applicazione, anche fra utenti diversi. Un nodo radice con codice progetto è riconoscibile a colpo d'occhio in Vista Albero dal simbolo ⭐ accanto al titolo; in Vista Foglie i progetti si possono anche filtrare per "Con codice"/"Senza codice".
+
+Ogni progetto con codice ha un solo owner (project owner o project manager). I task delegati e le banane lanciate dal suo interno si portano dietro il codice:
+
+- una **delega ufficiale** è vista dall'esecutore con la coccarda 🎖️;
+- una **banana** con codice si può sistemare solo in un albero con lo stesso codice o in uno senza codice (personale). Trascinandola si illumina il progetto con lo stesso codice, se c'è, e si disabilitano quelli con un codice diverso.
+
+L'esecutore vede il codice nella Configurazione ma non può cambiarlo. Se il committente annulla la delega, il task diventa un'attività personale dell'esecutore, senza codice.
 
 ### Focus
 

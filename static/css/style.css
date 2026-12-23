@@ -307,6 +307,21 @@ li {
   opacity: 0.4;
 }
 
+/* trascinando una banana con codice progetto: progetto con lo stesso codice / con un altro
+   (vedi code_drop.js). Prima di .drop-target, che deve prevalere al passaggio del mouse */
+.tree-row.drop-suggested,
+.gantt-outline-row.drop-suggested {
+  outline: 2px solid #f9a825;
+  background: #fff3c4;
+  color: #1a1a1a;
+}
+
+.tree-row.drop-disabled,
+.gantt-outline-row.drop-disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 .tree-row.drop-target {
   outline: 2px dashed var(--color-accent);
   background: #e3f2fd;

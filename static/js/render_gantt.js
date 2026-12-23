@@ -8,6 +8,7 @@
 // radice insieme, sotto la sentinella ALL_PROJECTS_ROOT (mai un vero id di task).
 
 import { state, reload } from "./state.js";
+import { startCodeDrag, endCodeDrag, codeAllowsDrop } from "./code_drop.js";
 import { STATUS_META, CLOSED_STATUSES, isLeaf, dateSortKey } from "./utils.js";
 import { openEditModal, openCreateModal } from "./modal.js";
 import { recomputeRollup, fetchCaricoLeaves, moveTask } from "./api.js";
@@ -312,10 +313,12 @@ function attachDragSource(row, node) {
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("text/plain", String(node.id));
     row.classList.add("dragging");
+    startCodeDrag([node.id, ...draggedDescendantIds]);
   });
 
   row.addEventListener("dragend", () => {
     row.classList.remove("dragging");
+    endCodeDrag();
     draggedNode = null;
     draggedDescendantIds = new Set();
   });
@@ -325,6 +328,7 @@ function attachDropTarget(row, node) {
   row.addEventListener("dragover", (e) => {
     if (draggedNode === null) return;
     if (draggedNode.id === node.id || draggedDescendantIds.has(node.id)) return;
+    if (!codeAllowsDrop(node)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
     row.classList.add("drop-target");
@@ -486,6 +490,7 @@ function drawOutline(rows, visibleIds) {
     const isOwner = node.owner_id === state.currentUser?.id;
     const rowEl = document.createElement("div");
     rowEl.className = "gantt-outline-row";
+    rowEl.dataset.dropNodeId = node.id;
     rowEl.style.paddingLeft = `${8 + depth * 16}px`;
 
     // stesse due capacità distinte dell'Albero (vedi render_tree.js): "prendere" il nodo per

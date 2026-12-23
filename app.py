@@ -409,7 +409,11 @@ def find_project_code_owner_username(project_code, exclude_task_id=None):
     "codice già usato da [utente]" richiede di vedere chi, fra TUTTI gli utenti, ha già
     quel codice — è l'eccezione esplicitamente voluta dalla specifica, non una dimenticanza
     del filtro per-owner applicato ovunque altrove."""
-    query = "SELECT u.username FROM tasks t JOIN users u ON u.id = t.owner_id WHERE t.project_code = ?"
+    # il progetto ha un solo owner: se la radice stessa è delegata resta il committente
+    query = (
+        "SELECT u.username FROM tasks t JOIN users u ON u.id = COALESCE(t.committente_user_id, t.owner_id) "
+        "WHERE t.project_code = ?"
+    )
     args = [project_code]
     if exclude_task_id is not None:
         query += " AND t.id != ?"
@@ -418,22 +422,58 @@ def find_project_code_owner_username(project_code, exclude_task_id=None):
     return row["username"] if row else None
 
 
-def resolve_root_project_code_unscoped(task_id, chain_by_id):
-    """Risale parent_id ignorando deliberatamente ownership/visibilità, fino alla radice,
-    e ne restituisce il project_code. Serve al committente di un ticket per vedere il
-    codice progetto anche dopo che l'esecutore lo ha incorporato in profondità nel proprio
-    albero — una parte di struttura che al committente non è altrimenti mai visibile."""
-    seen = set()
-    current_id = task_id
-    while current_id not in seen:
-        seen.add(current_id)
-        row = chain_by_id.get(current_id)
+class ProjectCodes:
+    """Codice progetto effettivo di ogni nodo. Il codice sta scritto solo sulla radice del
+    progetto; un task delegato (o una banana) "se lo porta dietro" perché il suo parent_id
+    resta nell'albero del committente: basta risalirlo, ignorando deliberatamente
+    ownership/visibilità. Mai memorizzato: se il progetto cambia codice, lo segue da solo."""
+
+    def __init__(self):
+        self.rows = {
+            r["id"]: r for r in query_db(
+                "SELECT id, parent_id, executor_parent_id, executor_user_id, project_code FROM tasks"
+            )
+        }
+        self._inner = {}
+
+    def origin(self, task_id):
+        """Il codice che il task ha di suo, dal lato di chi lo ha creato/delegato."""
+        row = self.rows.get(task_id)
         if row is None:
             return None
-        if row["parent_id"] is None:
-            return row["project_code"]
-        current_id = row["parent_id"]
-    return None
+        return row["project_code"] if row["parent_id"] is None else self.inner(row["parent_id"])
+
+    def inner(self, task_id):
+        """Il codice nell'albero di chi possiede il nodo: una banana senza codice sistemata
+        dall'esecutore in un proprio progetto prende (per lui e per i suoi discendenti) il
+        codice di quel progetto."""
+        if task_id not in self._inner:
+            self._inner[task_id] = None  # guardia contro eventuali cicli
+            code = self.origin(task_id)
+            row = self.rows.get(task_id)
+            if code is None and row is not None and row["executor_parent_id"] is not None:
+                code = self.inner(row["executor_parent_id"])
+            self._inner[task_id] = code
+        return self._inner[task_id]
+
+    def for_viewer(self, task, viewer_id):
+        return self.inner(task["id"]) if task["owner_id"] == viewer_id else self.origin(task["id"])
+
+
+def conflicting_received_codes(rows, code, moved_id=None):
+    """Fra i nodi `rows` (un sottoalbero dell'utente corrente), le banane ricevute con un
+    codice progetto diverso da `code`: non possono stare in un albero con quel codice.
+    `moved_id`: il nodo che si sta spostando, da controllare anche se non è ancora sistemato."""
+    if code is None:
+        return []
+    codes = ProjectCodes()
+    return [
+        (t, codes.origin(t["id"])) for t in rows
+        if t["executor_user_id"] == current_user_id()
+        and (t["executor_parent_id"] is not None or t["id"] == moved_id)
+        and executor_has_own_position(t)
+        and codes.origin(t["id"]) not in (None, code)
+    ]
 
 
 def enforce_open_task_rules(fields, execution_date, deadline, assegnato, dependency_ids):
@@ -1036,6 +1076,17 @@ def is_anchored_delegation(task):
     return parent is not None and parent["owner_id"] == task["committente_user_id"]
 
 
+def executor_has_own_position(task):
+    """La posizione nell'albero dell'esecutore sta in executor_parent_id, lasciando intatto
+    parent_id? Sì per i task ancorati nell'albero del committente e per una radice con codice
+    progetto delegata: con un parent_id perderebbe il codice (vedi CHECK su project_code)."""
+    return (
+        task["executor_parent_id"] is not None
+        or (task["executor_user_id"] is not None and task["project_code"] is not None)
+        or is_anchored_delegation(task)
+    )
+
+
 def after_child_removed(parent_id):
     """Un nodo ha appena perso un figlio (eliminato, spostato altrove, annullato): se è
     rimasto senza figli torna a essere una foglia — il suo status va ricalcolato, cosa che
@@ -1434,11 +1485,20 @@ def get_tasks():
     # can_place: l'esecutore può trascinare il nodo nel proprio albero (banane solitarie, e
     # banane agganciate già accettate) — mirror di require_movable_task/move_task
     me = current_user_id()
+    # effective_project_code: il codice del progetto a cui il nodo appartiene, per chi guarda.
+    # carried_project_code: solo sulle banane ricevute, il codice che si portano dietro e che
+    # limita gli alberi in cui l'esecutore può sistemarle (vedi move_task)
+    codes = ProjectCodes()
     for t in tasks:
+        t["effective_project_code"] = codes.for_viewer(t, me)
+        t["carried_project_code"] = None
         t["can_place"] = False
         if t["executor_user_id"] == me and t["ticket_owner_id"] is not None:
             anchored = is_anchored_delegation(t)
-            t["can_place"] = not anchored or t["delegation_status"] == DELEGATION_ACCETTATA
+            own_position = executor_has_own_position(t)
+            t["can_place"] = not own_position or t["delegation_status"] == DELEGATION_ACCETTATA
+            if own_position:
+                t["carried_project_code"] = codes.origin(t["id"])
             t["anchored_banana"] = anchored
         else:
             t["anchored_banana"] = t["ticket_owner_id"] is not None and is_anchored_delegation(t)
@@ -1448,22 +1508,6 @@ def get_tasks():
             t["parent_id"] = t["executor_parent_id"]
         elif t["executor_user_id"] != me:
             t["executor_parent_id"] = None
-
-    # codice progetto "effettivo" di un ticket, calcolato ignorando i confini di visibilità
-    # (vedi resolve_root_project_code_unscoped): serve solo a chi ha creato il ticket
-    # (ticket_owner_id, stabile anche se non delegato/rifiutato — a differenza di
-    # committente_user_id), per gli altri task resta None e la UI usa rootProjectCode()
-    # lato client come sempre
-    ticket_ids = {t["id"] for t in tasks if t["ticket_owner_id"] == current_user_id()}
-    if ticket_ids:
-        chain_by_id = {r["id"]: r for r in query_db("SELECT id, parent_id, project_code FROM tasks")}
-        for t in tasks:
-            t["ticket_project_code"] = (
-                resolve_root_project_code_unscoped(t["id"], chain_by_id) if t["id"] in ticket_ids else None
-            )
-    else:
-        for t in tasks:
-            t["ticket_project_code"] = None
 
     task_ids = {t["id"] for t in tasks}
     deps_by_task = {}
@@ -1829,7 +1873,15 @@ def update_task(task_id):
             return {"error": "Il codice progetto è impostabile solo su un progetto radice"}, 409
         if not current_user_can_set_project_code():
             return {"error": "Non sei autorizzato a impostare il codice progetto"}, 403
+        if task["committente_user_id"] is not None and fields["project_code"] != task["project_code"]:
+            return {"error": "Il codice progetto di un task delegato lo decide solo il committente"}, 403
         if fields["project_code"] is not None:
+            # solo se il codice cambia: il modale lo rimanda a ogni salvataggio
+            changed = fields["project_code"] != task["project_code"]
+            conflicts = conflicting_received_codes(get_subtree_rows(task_id), fields["project_code"]) if changed else []
+            if conflicts:
+                banana, code = conflicts[0]
+                return {"error": f"Il progetto contiene la banana «{banana['title']}» del progetto {code}: spostala prima di assegnare un altro codice"}, 409
             existing_owner = find_project_code_owner_username(fields["project_code"], exclude_task_id=task_id)
             if existing_owner is not None:
                 return {"error": f"Codice progetto già utilizzato da {existing_owner}."}, 409
@@ -1950,7 +2002,7 @@ def move_task(task_id):
     executor_placement = (
         task["executor_user_id"] == current_user_id()
         and task["ticket_owner_id"] is not None
-        and is_anchored_delegation(task)
+        and executor_has_own_position(task)
     )
     if executor_placement and task["delegation_status"] != DELEGATION_ACCETTATA:
         return {"error": "Accetta la banana prima di sistemarla nel tuo albero"}, 409
@@ -1968,9 +2020,17 @@ def move_task(task_id):
             return {"error": "Non è possibile spostare un nodo sotto questa foglia (chiusa)"}, 409
 
         # il nuovo padre non può essere il nodo stesso né un suo discendente (ciclo)
-        subtree_ids = {r["id"] for r in get_subtree_rows(task_id)}
-        if new_parent_id in subtree_ids:
+        subtree = get_subtree_rows(task_id)
+        if new_parent_id in {r["id"] for r in subtree}:
             return {"error": "Non puoi spostare un nodo dentro se stesso o un suo discendente"}, 409
+
+        # una banana con codice progetto sta solo in un albero con lo stesso codice o in uno
+        # senza codice (personale); vale anche per quelle dentro un ramo che si sposta
+        tree_code = ProjectCodes().inner(new_parent_id)
+        conflicts = conflicting_received_codes(subtree, tree_code, moved_id=task_id)
+        if conflicts:
+            banana, code = conflicts[0]
+            return {"error": f"La banana «{banana['title']}» è del progetto {code}: non può stare in un albero del progetto {tree_code}"}, 409
 
     if task[parent_column] == new_parent_id:
         return {"status": "ok"}
@@ -2362,13 +2422,14 @@ def cancel_delegation(task_id):
     if not is_open_delegation(task, get_delegation_outcomes()):
         return {"error": "La delega è già chiusa"}, 409
 
+    # il codice progetto resta al committente: il task diventa un'attività personale
     anchored = is_anchored_delegation(task)
-    new_parent_id = task["executor_parent_id"] if anchored else task["parent_id"]
+    new_parent_id = task["executor_parent_id"] if executor_has_own_position(task) else task["parent_id"]
     execute_transaction([
         (
             """
             UPDATE tasks SET
-                parent_id = ?, executor_parent_id = NULL,
+                parent_id = ?, executor_parent_id = NULL, project_code = NULL,
                 committente_user_id = NULL, executor_user_id = NULL,
                 delegation_status = NULL, delegation_notice = NULL, completion_pending = 0,
                 completion_decision = NULL, ticket_owner_id = NULL, cancel_notice_from = ?
@@ -2495,13 +2556,6 @@ def read_all_notifications():
 # per l'utente stesso — vedi discussione di progetto.
 # ---------------------------------------------------------------------------
 
-def resolve_root_project_code(task_id, tasks_by_id):
-    node = tasks_by_id.get(task_id)
-    while node is not None and node["parent_id"] is not None:
-        node = tasks_by_id.get(node["parent_id"])
-    return node["project_code"] if node else None
-
-
 @app.route("/workload", methods=["GET"])
 def get_workload():
     tasks = query_db(
@@ -2538,13 +2592,14 @@ def get_workload():
 
     today_date = date.today()
     carico_cache = {}
+    codes = ProjectCodes()
     users_by_id = {u["id"]: u["username"] for u in query_db("SELECT id, username FROM users")}
 
     entries_by_executor = {}
     own_projects_by_owner = {}
     for t in tasks:
         if t["executor_user_id"] is not None:
-            project_code = resolve_root_project_code(t["id"], tasks_by_id)
+            project_code = codes.origin(t["id"])
             if project_code is None:
                 continue  # task delegato ma senza codice progetto: non è "aziendale", escluso
             if t["status"] in CLOSED_STATUSES:

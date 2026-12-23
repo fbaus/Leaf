@@ -170,14 +170,7 @@ def task_line(task, tasks_by_id):
 
 
 def project_code(task, tasks_by_id):
-    node = task
-    seen = set()
-    while node is not None and node["id"] not in seen:
-        seen.add(node["id"])
-        if node.get("project_code"):
-            return node["project_code"]
-        node = tasks_by_id.get(node.get("parent_id"))
-    return task.get("ticket_project_code")
+    return task.get("effective_project_code")
 
 
 def is_leaf(task):

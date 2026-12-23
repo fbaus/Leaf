@@ -868,7 +868,7 @@ export function openCreateTicketModal(parentId = null) {
   fieldCaricoLavoro.textContent = "(calcolato al salvataggio)";
   // un ticket non ha mai un proprio codice progetto impostato dal committente (è
   // l'esecutore, se lo incorpora in un progetto codificato, a determinarlo — vedi
-  // ticket_project_code in app.py): riga sempre nascosta, a differenza di "+ Progetto"
+  // effective_project_code in app.py): riga sempre nascosta, a differenza di "+ Progetto"
   updateProjectCodeVisibility(null, false);
   applyCompletionLock(false);
   resetDescriptionCounter();
@@ -891,6 +891,15 @@ function parseProjectCode(code) {
 // vedono il valore in sola lettura, stesso trattamento "computed-status" già usato per
 // date/tempo stimato di un ramo
 function updateProjectCodeVisibility(node, isRoot) {
+  // task ricevuto da un collega: il codice è quello del progetto del committente, in sola
+  // lettura (lo decide solo lui)
+  if (node && node.executor_user_id != null && node.executor_user_id === state.currentUser?.id) {
+    fieldProjectCodeRow.classList.toggle("hidden", !node.effective_project_code);
+    fieldProjectCodeEditableWrapper.classList.add("hidden");
+    fieldProjectCodeReadonlyWrapper.classList.remove("hidden");
+    fieldProjectCodeReadonly.textContent = node.effective_project_code || "—";
+    return;
+  }
   fieldProjectCodeRow.classList.toggle("hidden", !isRoot);
   if (!isRoot) {
     // senza questo, la visibilità lasciata da un nodo radice aperto in precedenza resta
