@@ -168,12 +168,32 @@ button {
   flex-shrink: 0;
 }
 
+.tree-search {
+  position: relative;
+  max-width: 480px;
+  margin-bottom: 12px;
+}
+
+.tree-search-clear {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: 30px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text-muted);
+}
+
+.tree-search-clear:hover {
+  color: var(--color-text);
+}
+
 .tree-search-box {
   display: block;
   width: 100%;
-  max-width: 480px;
-  margin-bottom: 12px;
-  padding: 6px 8px;
+  padding: 6px 30px 6px 8px; /* a destra il posto della ✕ */
   border: 1px solid var(--color-border);
   border-radius: 4px;
   font: inherit;

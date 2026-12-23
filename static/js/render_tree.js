@@ -512,7 +512,25 @@ function renderSearchBox(container) {
     state.searchText = e.target.value;
     rerender();
   };
-  container.appendChild(input);
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "tree-search";
+  wrapper.appendChild(input);
+  if (state.searchText) {
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "tree-search-clear";
+    clearBtn.textContent = "✕";
+    clearBtn.title = "Cancella la ricerca";
+    clearBtn.setAttribute("aria-label", clearBtn.title);
+    clearBtn.onclick = () => {
+      state.searchText = "";
+      rerender();
+      document.getElementById("tree-search-box").focus();
+    };
+    wrapper.appendChild(clearBtn);
+  }
+  container.appendChild(wrapper);
 }
 
 function userRootContextMenuItems() {

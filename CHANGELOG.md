@@ -8,6 +8,10 @@ La versione in uso si legge in fondo alla finestra Impostazioni (⚙️). Il num
 
 Quando un numero aumenta, quelli alla sua destra ripartono da zero. A ogni versione corrisponde un tag git (`v1.0.0`).
 
+## 1.2.0 — 23/12/2026
+
+- Albero: una ✕ a destra nel campo di ricerca cancella il testo scritto.
+
 ## 1.1.0 — 23/12/2026
 
 - Configurazione: scelta una data di esecuzione, il calendarietto della Deadline si apre da quella data e non propone giorni precedenti.
